@@ -8,7 +8,7 @@ import {
   extra,
   fmt,
   full,
-  range,
+  appendixFields,
   report,
   scan,
   title,
@@ -25,8 +25,8 @@ const resource = async (url: string) => (await fetch(url)).arrayBuffer();
 export async function portfolio(s: State) {
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);
-  const [normal, bold] = await Promise.all(
-    ["Regular", "Bold"].map(async (n) =>
+  const [normal, bold, italic] = await Promise.all(
+    ["Regular", "Bold", "Italic"].map(async (n) =>
       pdf.embedFont(await resource("/fonts/LiberationSans-" + n + ".ttf"), {
         subset: true,
       }),
@@ -39,6 +39,7 @@ export async function portfolio(s: State) {
     index: { label: string; page: number; heading: boolean }[] = [];
   const mark = (label: string, heading = false) =>
     index.push({ label, page: pdf.getPageCount() + 1, heading });
+  const attachments = new Map<string, number>();
   const pages: { page: number; label: string }[] = [];
   function write(
     t: string,
@@ -81,13 +82,14 @@ export async function portfolio(s: State) {
     }
     return out;
   }
-  function page(name = "") {
+  function page(name = "", documentPage = false) {
     pg = pdf.addPage([W, H]);
-    write("Republic of the Philippines", mid, 45, 9, normal, true);
+    const offset = documentPage ? 12 : 0;
+    write("Republic of the Philippines", mid, 45 - offset, 9, normal, true);
     write(
       "NATIONAL AVIATION ACADEMY OF THE PHILIPPINES",
       mid,
-      60,
+      60 - offset,
       13,
       bold,
       true,
@@ -95,7 +97,7 @@ export async function portfolio(s: State) {
     write(
       "The National Professional Institution for Aviation",
       mid,
-      73,
+      73 - offset,
       9,
       normal,
       true,
@@ -103,12 +105,37 @@ export async function portfolio(s: State) {
     write(
       "(Formerly Philippine State College of Aeronautics)",
       mid,
-      84,
+      84 - offset,
       8,
       normal,
       true,
     );
-    write("INSTITUTE OF COMPUTER STUDIES", mid, 99, 12, bold, true, blue);
+    write(
+      "INSTITUTE OF COMPUTER STUDIES",
+      mid,
+      99 - offset,
+      12,
+      bold,
+      true,
+      blue,
+    );
+    if (documentPage) {
+      for (const top of [94, H - 50]) {
+        pg.drawLine({
+          start: { x: L, y: H - top },
+          end: { x: R, y: H - top },
+          thickness: 0.65,
+          color: ink,
+        });
+      }
+      write(String(pdf.getPageCount()), mid, H - 39, 9, normal, true);
+      y = 107;
+      for (const line of wrap(name.toUpperCase(), bold, 12, width)) {
+        write(line, mid, y, 12, bold, true);
+        y += 15;
+      }
+      return;
+    }
     pg.drawImage(footer, { x: L, y: 13, width, height: 61 });
     y = 142;
     if (name) {
@@ -181,27 +208,73 @@ export async function portfolio(s: State) {
       y += gap;
     }
   }
+  // A prepared front page already contains the student's own page design.
+  // Every supporting page gets an independent frame, including PDF continuations.
+  function frame(d: Doc, sourceWidth: number, sourceHeight: number) {
+    const front = ["cover", "thanks", "host"].includes(d.key);
+    const caption =
+      front || !d.caption ? [] : wrap(d.caption, normal, 11, width);
+    if (front) pg = pdf.addPage([W, H]);
+    else page(title(d.key), true);
+    const top = front ? 0 : y + 9;
+    const room = front
+      ? H
+      : H - 70 - top - (caption.length ? caption.length * 15 + 12 : 0);
+    const ratio = Math.min(
+      (front ? W : width) / sourceWidth,
+      room / sourceHeight,
+    );
+    const w = sourceWidth * ratio,
+      h = sourceHeight * ratio;
+    const x = (front ? W / 2 : mid) - w / 2,
+      bottom = front ? (H - h) / 2 : H - top - h;
+    if (!front) {
+      for (const pad of [6, 4, 2]) {
+        pg.drawRectangle({
+          x: x - pad,
+          y: bottom - pad - 1,
+          width: w + 2 * pad,
+          height: h + 2 * pad,
+          color: rgb(0, 0, 0),
+          opacity: 0.065,
+        });
+      }
+      pg.drawRectangle({
+        x: x - 1,
+        y: bottom - 1,
+        width: w + 2,
+        height: h + 2,
+        color: rgb(1, 1, 1),
+        borderColor: rgb(0.55, 0.55, 0.55),
+        borderWidth: 1,
+      });
+      caption.forEach((line, i) =>
+        write(line, mid, top + h + 22 + i * 15, 11, normal, true),
+      );
+    }
+    return { x, bottom, w, h, ratio };
+  }
   async function attach(d: Doc) {
+    attachments.set(d.id, pdf.getPageCount() + 1);
     const buf = await d.file.arrayBuffer();
     if (d.file.type === "application/pdf") {
       const src = await PDFDocument.load(buf);
       for (const original of src.getPages()) {
-        const sheet = pdf.addPage([W, H]);
-        if (!original.node.Contents()) continue;
-        const embedded = await pdf.embedPage(original);
+        const { x, y, width, height } = original.getCropBox();
         const angle = ((original.getRotation().angle % 360) + 360) % 360;
         const swap = angle === 90 || angle === 270;
-        const factor = swap
-          ? Math.min(W / embedded.height, H / embedded.width)
-          : Math.min(W / embedded.width, H / embedded.height);
-        const { width: w, height: h } = embedded.scale(factor);
-        const left = (W - (swap ? h : w)) / 2,
-          bottom = (H - (swap ? w : h)) / 2;
-        const x = left + (angle === 180 ? w : angle === 270 ? h : 0);
-        const y = bottom + (angle === 90 ? w : angle === 180 ? h : 0);
-        sheet.drawPage(embedded, {
-          x,
-          y,
+        const box = frame(d, swap ? height : width, swap ? width : height);
+        if (!original.node.Contents()) continue;
+        const embedded = await pdf.embedPage(original, {
+          left: x,
+          bottom: y,
+          right: x + width,
+          top: y + height,
+        });
+        const { width: w, height: h } = embedded.scale(box.ratio);
+        pg.drawPage(embedded, {
+          x: box.x + (angle === 180 ? w : angle === 270 ? h : 0),
+          y: box.bottom + (angle === 90 ? w : angle === 180 ? h : 0),
           width: w,
           height: h,
           rotate: degrees(-angle),
@@ -212,40 +285,104 @@ export async function portfolio(s: State) {
         d.file.type === "image/png"
           ? await pdf.embedPng(buf)
           : await pdf.embedJpg(buf);
-      const sheet = pdf.addPage([W, H]);
-      const room = d.caption ? 80 : 0;
-      const { width: w, height: h } = img.scaleToFit(width, H - 144 - room);
-      sheet.drawImage(img, {
-        x: mid - w / 2,
-        y: (H - h + room) / 2,
-        width: w,
-        height: h,
-      });
-      if (d.caption) {
-        pg = sheet;
-        y = (H + h - room) / 2 + 30;
-        para(d.caption, 11, normal, true);
-      }
+      const { x, bottom, w, h } = frame(d, img.width, img.height);
+      pg.drawImage(img, { x, y: bottom, width: w, height: h });
     }
   }
   function drawReport(w: Week, k: string) {
     const who = w.snapshot!;
     page(title(k));
-    para("Name of Student Trainee:   " + full(who));
-    para(
-      "Year and Course:   " + who.course + "      Student No.   " + who.number,
+    const rating = k === "B";
+    const fields = appendixFields(who, w, rating);
+    // Match the 468 pt Word header inside the narrower binding margins.
+    const scale = width / 468;
+    type Cell = [number, string] | [number, keyof typeof fields, number];
+    function headerRow(cells: Cell[], labelSize = 11) {
+      const prepared = cells.map((c) => {
+        const length = c[0] * scale;
+        const inset = (c[2] || 0) * scale;
+        const size =
+          (c.length === 2 ? labelSize : c[1] === "review" && rating ? 9 : 10) *
+          scale;
+        const lines =
+          c.length === 2
+            ? [c[1]]
+            : wrap(fields[c[1]], bold, size, length - inset - 3);
+        return { length, inset, size, lines, field: c.length === 3 };
+      });
+      const height = Math.max(...prepared.map((c) => c.lines.length)) * 12;
+      if (y + height + 15 > 843) page();
+      y += height - 12;
+      let x = L;
+      for (const { length, inset, size, lines, field } of prepared) {
+        const centered = field ? !inset : x !== L;
+        lines.forEach((line, i) =>
+          write(
+            line,
+            x + (centered ? length / 2 : inset),
+            y - 12 * (lines.length - 1 - i),
+            size,
+            field ? bold : normal,
+            centered,
+          ),
+        );
+        if (field)
+          pg.drawLine({
+            start: { x, y: H - y - 3 },
+            end: { x: x + length, y: H - y - 3 },
+            thickness: 0.55,
+            color: ink,
+          });
+        x += length;
+      }
+      y += 24;
+    }
+    headerRow([
+      [133, "Name of Student Trainee:"],
+      [111, "last", 0],
+      [113, "first", 0],
+      [111, "middle", 0],
+    ]);
+    ["Last Name", "First Name", "Middle Name"].forEach((t, i) =>
+      write(
+        t,
+        L + [188.5, 300.5, 412.5][i] * scale,
+        y - 11,
+        9 * scale,
+        italic,
+        true,
+      ),
     );
-    para("Company Name:   " + who.company);
-    para("Company Address:   " + who.address);
-    para(
-      "On-the-Job Training Period:   " + fmt(who.start) + " – " + fmt(who.end),
+    y += 10;
+    headerRow([
+      [91, "Year and Course:"],
+      [188, "course", 35],
+      [66, "Student No."],
+      [123, "number", 0],
+    ]);
+    headerRow([
+      [87, "Company Name:"],
+      [381, "company", 18],
+    ]);
+    headerRow([
+      [98, "Company Address:"],
+      [370, "address", 10],
+    ]);
+    headerRow(
+      [
+        [rating ? 154 : 169, "On-the-Job Training Period: From"],
+        [rating ? 48 : 56, "start", 0],
+        [18, "To"],
+        [rating ? 48 : 61, "end", 0],
+        [
+          rating ? 112 : 89,
+          rating ? "Rating Period Covered:" : "Monitoring Date:",
+        ],
+        [rating ? 88 : 75, "review", 0],
+      ],
+      rating ? 10 : 11,
     );
-    para(
-      k === "A"
-        ? "Monitoring Date:   " + fmt(w.monitor)
-        : "Rating Period Covered:   " + range(w),
-    );
-    y += 20;
+    y += 10;
     if (k === "A") {
       para("Observations, learning and reflection", 12, bold);
       y += 8;
@@ -386,5 +523,5 @@ export async function portfolio(s: State) {
     write(String(item.page), R - 12, y, 11);
     y += 19;
   }
-  return { pages, bytes: await pdf.save() };
+  return { pages, attachments, bytes: await pdf.save() };
 }

@@ -12,6 +12,7 @@ import {
   KeyRound,
   BookOpen,
 } from "lucide-react";
+import { BlankEvaluation } from "./Evaluation";
 import Workspace from "./Workspace";
 
 type Student = { id: string; email: string };
@@ -461,11 +462,14 @@ function AuthForm({
           )}
         </section>
       </main>
-      {process.env.NEXT_PUBLIC_SOURCE_KIT === "1" && (
-        <a className="source-link" href="/OJTfolio.zip" download>
-          Download project and setup guide
-        </a>
-      )}
+      <div className="guest-downloads">
+        <BlankEvaluation>Download Appendix C (.docx)</BlankEvaluation>
+        {process.env.NEXT_PUBLIC_SOURCE_KIT === "1" && (
+          <a className="source-link" href="/OJTfolio.zip" download>
+            Download project and setup guide
+          </a>
+        )}
+      </div>
     </div>
   );
 }

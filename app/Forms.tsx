@@ -26,6 +26,7 @@ import {
   range,
   full,
 } from "../lib/model";
+import { BlankEvaluation } from "./Evaluation";
 import { download } from "../lib/store";
 type Act = (s: State, msg: string) => Promise<void>;
 export function ProfileForm({ s, commit }: { s: State; commit: Act }) {
@@ -684,16 +685,20 @@ export function Upload({
         </label>
       )}
       {k === "C" && (
-        <label>
-          Evaluation month
-          <input
-            required
-            type="month"
-            value={month}
-            disabled={!!old}
-            onChange={(e) => period(e.target.value)}
-          />
-        </label>
+        <>
+          {" "}
+          <BlankEvaluation />{" "}
+          <label>
+            Evaluation month
+            <input
+              required
+              type="month"
+              value={month}
+              disabled={!!old}
+              onChange={(e) => period(e.target.value)}
+            />
+          </label>
+        </>
       )}
       <label className="drop">
         <CloudUpload size={32} />

@@ -35,3 +35,18 @@ test("scans are specific to one week and one appendix",()=>{
  assert.equal(status(s,final),'Scanned')
  assert.equal(status(s,other),'Finalized')
 })
+
+import {appendixFields} from "../lib/model.ts"
+test("report fields use short weekly dates and separate name columns",()=>{
+ const p={...sample().profile,first:"Ana María",middle:"López",last:"Cruz"}
+ const period={start:'2026-01-05',end:'2026-01-09',monitor:'2026-01-10'}
+ const a=appendixFields(p,period)
+ assert.deepEqual([a.last,a.first,a.middle],['Cruz','Ana María','López'])
+ assert.deepEqual([a.start,a.end,a.review],['Jan 5','Jan 9','Jan 10'])
+ assert.equal(appendixFields(p,period,true).review,"Jan 5–9")
+ assert.equal(appendixFields(p,{...period,start:'2025-12-30',end:'2026-01-02'},true).review,"Dec 30–Jan 2")
+})
+test("a prefilled monthly evaluation can leave the dates blank",()=>{
+ const c=appendixFields(sample().profile,{start:"",end:"",monitor:""})
+ assert.deepEqual([c.start,c.end,c.review,c.middle],["","","",""])
+})

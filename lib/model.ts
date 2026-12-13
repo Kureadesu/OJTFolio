@@ -224,3 +224,33 @@ export function sample(): State {
   }
   return s;
 }
+
+// The From/To fields describe this report's period, not the full placement.
+export type ReportPeriod = Pick<Week, "start" | "end" | "monitor">;
+export function appendixFields(
+  profile: Profile,
+  period: ReportPeriod,
+  rating = false,
+) {
+  const short = (value: string) => (value ? fmt(value, "short", false) : "");
+  const { last, first, middle, course, number, company, address } = profile;
+  const start = short(period.start),
+    end = short(period.end);
+  const sameMonth = period.start.slice(0, 7) === period.end.slice(0, 7);
+  const covered =
+    start === end
+      ? start
+      : start + "–" + (sameMonth ? Number(period.end.slice(-2)) : end);
+  return {
+    last,
+    first,
+    middle,
+    course,
+    number,
+    company,
+    address,
+    start,
+    end,
+    review: rating ? covered : short(period.monitor),
+  };
+}

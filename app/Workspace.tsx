@@ -47,6 +47,7 @@ import {
 } from "../lib/model";
 import { load, save, download } from "../lib/store";
 import { ProfileForm, Upload as UploadForm, Editor } from "./Forms";
+import { BlankEvaluation, Evaluation } from "./Evaluation";
 import Preview from "./Preview";
 const nav = ["Overview", "Weekly reports", "Documents", "Checklist"];
 const icons = [LayoutGrid, ClipboardList, FolderOpen, SquareCheckBig];
@@ -58,7 +59,8 @@ const descriptions = [
 ];
 const topics = [FileCheck2, BriefcaseBusiness, GraduationCap];
 type Panel =
-  | { type: "profile" | "menu" | "guide" | "preview" }
+  | { type: "profile" | "menu" | "guide" | "evaluation" }
+  | { type: "preview"; startAt?: string }
   | { type: "week"; week: Week }
   | { type: "upload"; key?: string; weekId?: string; old?: Doc }
   | { type: "file"; doc: Doc };
@@ -215,19 +217,21 @@ export default function Workspace({
       ? s.weeks.find((w) => w.id === panel.week.id)
         ? "Week " + panel.week.num
         : "New weekly report"
-      : panel?.type === "profile"
-        ? "Student profile"
-        : panel?.type === "preview"
-          ? "Portfolio preview"
-          : panel?.type === "menu"
-            ? "Your workspace"
-            : panel?.type === "guide"
-              ? "OJT guide"
-              : panel?.type === "upload"
-                ? panel.old
-                  ? "Replace document"
-                  : "Upload document"
-                : file?.file.name;
+      : panel?.type === "evaluation"
+        ? "Appendix C · Monthly evaluation"
+        : panel?.type === "profile"
+          ? "Student profile"
+          : panel?.type === "preview"
+            ? "Portfolio preview"
+            : panel?.type === "menu"
+              ? "Your workspace"
+              : panel?.type === "guide"
+                ? "OJT guide"
+                : panel?.type === "upload"
+                  ? panel.old
+                    ? "Replace document"
+                    : "Upload document"
+                  : file?.file.name;
   const files = s.docs.filter(
     (d) =>
       filter === "All" ||
@@ -457,6 +461,28 @@ export default function Workspace({
               })}
             </section>
           )}
+          {tab === 2 && (
+            <section className="card evaluation-card">
+              <div>
+                <h2>Appendix C · Monthly evaluation</h2>
+                <p>
+                  Download the Word form for your supervisor. Upload the signed
+                  copy each month.
+                </p>
+              </div>
+              <div className="evaluation-buttons">
+                <BlankEvaluation>Download blank Word</BlankEvaluation>
+                <button
+                  onClick={() =>
+                    p.first ? open({ type: "evaluation" }) : profile()
+                  }
+                >
+                  <PenLine />
+                  {p.first ? "Fill from profile" : "Set up profile"}
+                </button>
+              </div>
+            </section>
+          )}
           {(tab === 0 || tab === 2) && (
             <section className="card recent">
               <div className="cardTitle">
@@ -628,6 +654,7 @@ export default function Workspace({
         </div>
         <div className="dialogBody" key={panel?.type}>
           {fault && <p role="alert">{fault}</p>}
+          {panel?.type === "evaluation" && <Evaluation profile={p} />}
           {panel?.type === "profile" && <ProfileForm s={s} commit={commit} />}
           {panel?.type === "week" && (
             <Editor
@@ -705,10 +732,11 @@ export default function Workspace({
               </p>
               <h3>3. Keep signed copies</h3>
               <p>
-                Attach the reviewed scans to the corresponding week. Upload the
-                supervisor’s monthly evaluation under Appendix C. Keep
-                multi-page scans together in a single PDF. Only upload workplace
-                pictures with permission and captions.
+                Attach the reviewed scans to the corresponding week. In
+                Documents, download Appendix C blank or fill it from your
+                profile. Upload the signed evaluation under Appendix C for the
+                correct month. Keep multi-page scans together in a single PDF.
+                Only upload workplace pictures with permission and captions.
               </p>
               <h3>4. Check the portfolio</h3>
               <p>
@@ -733,11 +761,13 @@ export default function Workspace({
               <p className="hint">
                 Includes your front pages, finalized weeks and uploaded
                 documents. Drafts and missing attachments are omitted. Signed
-                scans replace generated reports.
+                scans replace generated reports. Save Word keeps each page as a
+                fixed image. Download editable forms from Weekly reports or
+                Documents.
                 {(!p.thanks || !p.host || !p.adviser) &&
                   " Complete any missing front matter in your profile."}
               </p>
-              <Preview data={s} />
+              <Preview data={s} startAt={panel.startAt} />
             </>
           )}
           {file && (
@@ -767,6 +797,13 @@ export default function Workspace({
                   </button>
                 </div>
               </div>
+              <button
+                className="link jump-document"
+                onClick={() => open({ type: "preview", startAt: file.id })}
+              >
+                <Eye />
+                View in portfolio
+              </button>
               {file.file.type === "application/pdf" ? (
                 <Preview data={s} file={file.file} />
               ) : (
