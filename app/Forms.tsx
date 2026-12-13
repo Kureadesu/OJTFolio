@@ -84,20 +84,20 @@ export function ProfileForm({ s, commit }: { s: State; commit: Act }) {
       {field("degree", "Degree and specialization", "text", true)}
       <h3>Host training establishment</h3>
       {field("company", "Company name")}
-      {field("office", "Office or department", "text", true)}
+      {field("office", "Office or department", "text")}
       {field("address", "Company address")}
       <div className="fields">
         {field("start", "OJT start", "date")}
         {field("end", "OJT end", "date")}
       </div>
       <h3>Portfolio details</h3>
-      {field("adviser", "OJT adviser", "text", true)}
+      {field("adviser", "OJT adviser", "text")}
       <div className="fields">
         {field("term", "Semester and school year", "text", true)}
         {field("submission", "Submission date or month", "text", true)}
       </div>
-      {field("thanks", "Acknowledgement", "area", true)}
-      {field("host", "Host training establishment profile", "area", true)}
+      {field("thanks", "Acknowledgement", "area")}
+      {field("host", "Host training establishment profile", "area")}
       <div className="actions">
         <button className="primary">
           <Check /> Save profile

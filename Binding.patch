@@ -1,0 +1,863 @@
+diff --git a/README.md b/README.md
+index f37e23f..876048a 100644
+--- a/README.md
++++ b/README.md
+@@ -32,7 +32,7 @@ If renaming fails, search for `server-reference-manifest.js` under Resource Moni
+ 2. Return to that week and upload a PDF or image for each reviewed form. For testing use public/examples/A1.pdf and B1.pdf. Those files are explicitly unsigned examples. A scan replaces just its own generated section. The app does not verify signatures. The original Word download remains available.
+ 3. Download the blank Appendix C Word form from the sign-in page or Documents. Under Documents, choose **Fill from profile** to use saved details and optionally enter the evaluation dates. Have the supervisor complete and sign the form. Scan it, then use Documents → Upload document → Appendix C and choose the evaluation month. Only uploaded copies enter the portfolio. The next upload for that month replaces the previous one. Use one multi-page PDF per scan or month. Keep the originals. Additional supporting files can be uploaded separately.
+ 4. Open Preview portfolio and choose a section, or open a file under Documents and select View in portfolio. Four pages shows consecutive sheets. Click any sheet to enlarge it. Save PDF or Save Word. The contents page reflects actual page numbers and skips absent attachments. Review all pages before printing. The Word portfolio uses fixed page images rendered locally at 180 dpi. Text inside these images cannot be edited or searched in Word. Use the individual DOCX forms for editing. Prefer signed scans for the final copy.
+-5. Sign in to open your own portfolio. If you are signed in and viewing the sample, use the account menu → Open my own portfolio. Complete your student and placement details and save. Use the same menu to edit front matter. The demo is isolated. The Documents page can override the generated title page, acknowledgement and host profile with prepared copies.
++5. Sign in to open your own portfolio. If you are signed in and viewing the sample, use the account menu → Open my own portfolio. Complete your student and placement details and save. Use the same menu to edit front matter. The demo is isolated. The Documents page can override the outer cover, acknowledgement and host profile with prepared copies. The separate inner title always comes from the student profile.
+ 6. Start a new weekly report. In A enter the monitoring date and reflection. In B use one day per date and one group per type of work. Hours belong to each group. Type one task per line. Use Save draft before closing. To revise a finalized week, keep a copy of any scans, remove those scans, and reopen the week as a draft.
+ 7. Check off requirements only after meeting them at school. Adviser review and submission happen outside this app. The checklist is manual, including the weekly and monthly items. Use the upload counts to cross-check. The app does not infer holidays or enforce a complete schedule.
+ 
+@@ -60,11 +60,11 @@ The Word forms in public/templates use bookmarks prefixed with `ojt_` to fill th
+ 
+ ## 4. Confirm the school requirements
+ 
+-The supplied follow-up outline controls the three checklist groups and assembly order. Proof of Acceptance and Acceptance Letter stay separate. The introduction consists of Title Page, Acknowledgement, Host Training Establishment Profile and a generated Table of Contents. Extra files follow the three sections. Empty acknowledgement or profile text yields a heading until you enter text or upload a replacement.
++The supplied follow-up outline controls the three checklist groups and assembly order. Proof of Acceptance and Acceptance Letter stay separate. Print the outer cover separately for soft binding. Only the outer cover has the logo footer. Previously uploaded Title Page files now replace that cover. The introduction consists of the inner Title Page (i, number hidden), Acknowledgement (ii), Host Training Establishment Profile (iii) and a generated Table of Contents (iv). Longer sections shift the subsequent page numbers automatically. The preview navigation counts physical sheets including the cover. Printed numbering excludes it. All three requirements groups have a dedicated divider, including empty groups. The Initial Requirements divider counts as page 5 in the standard layout and hides the printed number. Later dividers have the usual number and rules. In Documents → Upload document → OJT Accomplishment Pictures, choose one or more JPG or PNG files and type a description of up to 140 characters for each. The portfolio places up to two images on each sheet in selection order. Previously uploaded PDF albums are preserved. Under Documents → Upload document, choose Host company logo for a JPG or PNG to display above the generated host profile. A full host profile upload takes precedence over the logo and profile text. Extra files follow the three sections. Empty acknowledgement or profile text yields a heading until you enter text or upload a replacement.
+ 
+ The supplied 2024 manual, printed pages 5, 11–12, 15–16 and 34, informs the editable 486-hour default, extra reminders, paper size, signature and reporting workflow. Verify your program, batch, host arrangements, logo requirements and current forms with an adviser. The app covers one placement per portfolio. Additional manual items are separate from the supplied outline.
+ 
+-The Word templates retain their Letter page size and school header and footer. The portfolio PDF and DOCX use long bond paper (8½ × 13 inches), a 1½-inch left content margin and a 1-inch right margin for generated text. Each supporting page is scaled proportionally under the letterhead and requirement title. Its original remains available in Documents. A custom title page, acknowledgement or host profile retains its own full-page design. Liberation Sans is used in the PDF as an Arial-compatible font. The cover follows the screenshot and uses the template footer. Supply your own approved title page if school and ICS logos are required. Confirm fonts and physical margins before binding. Uploaded images need captions where applicable. Include captions inside uploaded photo PDFs. For reliable imports, flatten annotations and signatures to visible page content before uploading. Digitally signed originals must be retained separately. Check unusual fonts, rotated scans and long reports in the preview. The browser needs enough memory for all attachments, with a 25 MB limit per file.
++The Word templates retain their Letter page size and school header and footer. The portfolio PDF and DOCX use long bond paper (8½ × 13 inches), a 1½-inch left content margin and a 1-inch right margin for generated text. Each supporting page is scaled proportionally under the letterhead and requirement title. Its original remains available in Documents. An uploaded cover, acknowledgement or host profile retains its own full-page design, including any headers, footers and page numbers. Liberation Sans is used in the PDF as an Arial-compatible font. The cover follows the screenshot and uses the template footer. Supply your own approved cover if additional logos are required. Confirm fonts and physical margins before binding. Uploaded images need captions where applicable. Include captions inside uploaded photo PDFs. For reliable imports, flatten annotations and signatures to visible page content before uploading. Digitally signed originals must be retained separately. Check unusual fonts, rotated scans and long reports in the preview. The browser needs enough memory for all attachments, with a 25 MB limit per file.
+ 
+ ## 5. Extend verified accounts with portfolio sync
+ 
+diff --git a/app/Forms.tsx b/app/Forms.tsx
+index 44536d7..44df282 100644
+--- a/app/Forms.tsx
++++ b/app/Forms.tsx
+@@ -1,4 +1,4 @@
+-import { useState } from "react";
++import { useState, useEffect } from "react";
+ import {
+   Plus,
+   Trash2,
+@@ -69,8 +69,9 @@ export function ProfileForm({ s, commit }: { s: State; commit: Act }) {
+       }}
+     >
+       <p className="hint">
+-        These details fill your title page and new reports. Finalized weeks keep
+-        the details you used when you finalized them.
++        These details fill your soft-binding cover, inner title page and new
++        reports. Finalized weeks keep the details you used when you finalized
++        them.
+       </p>
+       <h3>Student details</h3>
+       <div className="fields">
+@@ -98,6 +99,10 @@ export function ProfileForm({ s, commit }: { s: State; commit: Act }) {
+       </div>
+       {field("thanks", "Acknowledgement", "area", true)}
+       {field("host", "Host training establishment profile", "area", true)}
++      <p className="hint">
++        To add a company logo above the host profile, upload a PNG or JPG under
++        Documents → Host company logo.
++      </p>
+       <div className="actions">
+         <button className="primary">
+           <Check /> Save profile
+@@ -569,6 +574,21 @@ function Review({ w }: { w: Week }) {
+     </div>
+   );
+ }
++function Thumbnail({ file }: { file: File }) {
++  const [url, set] = useState("");
++  useEffect(() => {
++    const src = URL.createObjectURL(file);
++    set(src);
++    return () => URL.revokeObjectURL(src);
++  }, [file]);
++  return url ? (
++    <img
++      src={url}
++      alt={file.name}
++      style={{ width: 96, height: 86, objectFit: "contain" }}
++    />
++  ) : null;
++}
+ export function Upload({
+   s,
+   initial = "",
+@@ -589,6 +609,31 @@ export function Upload({
+     [file, pick] = useState<File>(),
+     [err, fail] = useState(""),
+     [busy, wait] = useState(false);
++  const batch = k === "photos" && !old;
++  const [pictures, setPictures] = useState<Doc[]>([]);
++  function addPhotos(list: FileList | null) {
++    const selected = Array.from(list ?? []);
++    if (
++      selected.some(
++        (f) =>
++          !["image/jpeg", "image/png"].includes(f.type) ||
++          f.size > 25 * 1024 * 1024,
++      )
++    )
++      return fail("Use JPG or PNG images up to 25 MB each.");
++    fail("");
++    setPictures((current) => [
++      ...current,
++      ...selected.map((file) => ({
++        file,
++        id: crypto.randomUUID(),
++        caption: "",
++        key: "photos",
++        month: "",
++        week: "",
++      })),
++    ]);
++  }
+   const prior =
+     old ||
+     s.docs.find(
+@@ -598,15 +643,40 @@ export function Upload({
+           ? d.week === week
+           : k === "C"
+             ? d.month === month
+-            : ["cover", "thanks", "host"].includes(k)),
++            : ["cover", "thanks", "host", "hostLogo"].includes(k)),
+     );
+   async function submit() {
++    if (batch) {
++      if (!pictures.length) return fail("Choose one or more photos.");
++      if (pictures.some((d) => !d.caption.trim()))
++        return fail("Describe each photo before saving.");
++      wait(true);
++      try {
++        for (const d of pictures) {
++          const bitmap = await createImageBitmap(d.file);
++          bitmap.close();
++        }
++        const saved = pictures
++          .map((d) => ({ ...d, caption: d.caption.trim() }))
++          .reverse();
++        await commit({ ...s, docs: [...saved, ...s.docs] }, "Photos saved");
++      } catch {
++        fail(
++          "Could not save these photos. Check the images and available browser storage.",
++        );
++      } finally {
++        wait(false);
++      }
++      return;
++    }
+     if (!file) return fail("Choose a file to upload.");
+     if (
+       !["application/pdf", "image/jpeg", "image/png"].includes(file.type) ||
+       file.size > 25 * 1024 * 1024
+     )
+       return fail("Use a PDF, PNG or JPEG up to 25 MB.");
++    if (k === "hostLogo" && !file.type.startsWith("image/"))
++      return fail("Choose a PNG or JPG for the logo.");
+     if (k === "photos" && !caption.trim())
+       return fail("Include a short caption for your pictures.");
+     wait(true);
+@@ -653,7 +723,11 @@ export function Upload({
+           required
+           disabled={!!old}
+           value={k}
+-          onChange={(e) => set(e.target.value)}
++          onChange={(e) => {
++            set(e.target.value);
++            fail("");
++            pick(undefined);
++          }}
+         >
+           <option value="">Select a requirement</option>
+           {types.map(([key, name]) => (
+@@ -700,30 +774,97 @@ export function Upload({
+           </label>
+         </>
+       )}
+-      <label className="drop">
+-        <CloudUpload size={32} />
+-        <strong>{file?.name || "Choose a file"}</strong>
+-        <span>PDF, JPG or PNG · Up to 25 MB</span>
+-        <input
+-          aria-label="Choose a file"
+-          type="file"
+-          accept=".pdf,.jpg,.jpeg,.png"
+-          onChange={(e) => pick(e.target.files?.[0])}
+-        />
+-      </label>
+-      {(k === "photos" || file?.type.startsWith("image/")) && (
+-        <label>
+-          Caption{" "}
+-          {file?.type === "application/pdf"
+-            ? "· include captions inside your PDF too"
+-            : ""}
+-          <input
+-            value={caption}
+-            maxLength={140}
+-            required={k === "photos"}
+-            onChange={(e) => describe(e.target.value)}
+-          />
+-        </label>
++      {batch ? (
++        <>
++          <p className="hint">
++            Add a short description to each photo. The portfolio places up to
++            two photos per page in the order shown.
++          </p>
++          <label className="drop">
++            <CloudUpload />
++            <strong>Choose photos</strong>
++            <span>JPG or PNG · Up to 25 MB each</span>
++            <input
++              disabled={busy}
++              aria-label="Choose photos"
++              type="file"
++              multiple
++              accept=".jpg,.jpeg,.png"
++              onChange={(e) => {
++                addPhotos(e.target.files);
++                e.target.value = "";
++              }}
++            />
++          </label>
++          {pictures.map((d, i) => (
++            <div className="inline block" key={d.id}>
++              <Thumbnail file={d.file} />
++              <label style={{ flex: 1, minWidth: 0 }}>
++                Description {i + 1}
++                <input
++                  required
++                  disabled={busy}
++                  maxLength={140}
++                  value={d.caption}
++                  onChange={(e) =>
++                    setPictures(
++                      pictures.map((item) =>
++                        item === d
++                          ? { ...item, caption: e.target.value }
++                          : item,
++                      ),
++                    )
++                  }
++                />
++              </label>
++              <button
++                type="button"
++                disabled={busy}
++                className="icon"
++                aria-label={"Remove photo " + (i + 1)}
++                onClick={() =>
++                  setPictures(pictures.filter((item) => item !== d))
++                }
++              >
++                <Trash2 />
++              </button>
++            </div>
++          ))}
++        </>
++      ) : (
++        <>
++          <label className="drop">
++            <CloudUpload size={32} />
++            <strong>{file?.name || "Choose a file"}</strong>
++            <span>
++              {k === "hostLogo" ? "JPG or PNG" : "PDF, JPG or PNG"} · Up to 25
++              MB
++            </span>
++            <input
++              aria-label="Choose a file"
++              type="file"
++              accept={
++                k === "hostLogo" ? ".jpg,.jpeg,.png" : ".pdf,.jpg,.jpeg,.png"
++              }
++              onChange={(e) => pick(e.target.files?.[0])}
++            />
++          </label>
++          {k !== "hostLogo" &&
++            (k === "photos" || file?.type.startsWith("image/")) && (
++              <label>
++                Caption{" "}
++                {file?.type === "application/pdf"
++                  ? "· include captions inside your PDF too"
++                  : ""}
++                <input
++                  value={caption}
++                  maxLength={140}
++                  required={k === "photos"}
++                  onChange={(e) => describe(e.target.value)}
++                />
++              </label>
++            )}
++        </>
+       )}
+       <p className="hint">
+         {prior
+@@ -733,13 +874,25 @@ export function Upload({
+             : k === "C"
+               ? "Upload one supervisor evaluation per month. "
+               : ""}
++        {k === "cover" &&
++          "This replaces the outer cover only. Include the footer in your file. The inner title uses your profile. "}
++        {k === "hostLogo" &&
++          "This appears above the generated host profile. An uploaded host profile takes precedence. "}
++        {["thanks", "host"].includes(k) &&
++          "This replaces the entire generated page. Include your own letterhead and page number. "}
+         Files are saved only in this browser.
+       </p>
+       {err && <p role="alert">{err}</p>}
+       <div className="actions">
+         <button disabled={busy} className="primary">
+           <CloudUpload />
+-          {busy ? "Checking file…" : prior ? "Replace file" : "Upload document"}
++          {busy
++            ? "Checking file…"
++            : batch
++              ? "Save photos"
++              : prior
++                ? "Replace file"
++                : "Upload document"}
+         </button>
+       </div>
+     </form>
+diff --git a/app/Workspace.tsx b/app/Workspace.tsx
+index 68451c9..d2d5e99 100644
+--- a/app/Workspace.tsx
++++ b/app/Workspace.tsx
+@@ -743,7 +743,8 @@ export default function Workspace({
+                 Use the checklist and preview before printing. The manual
+                 specifies 8½ × 13 inch paper and a yellow soft cover. Check the
+                 required school and ICS logos with your adviser. You can upload
+-                an approved title page to replace the generated one.
++                an approved cover to replace the outer sheet. The inner title
++                page is generated from your profile.
+               </p>
+               <p className="hint">
+                 Based on the supplied portfolio outline and 2024 manual,
+@@ -759,11 +760,10 @@ export default function Workspace({
+           {panel?.type === "preview" && (
+             <>
+               <p className="hint">
+-                Includes your front pages, finalized weeks and uploaded
+-                documents. Drafts and missing attachments are omitted. Signed
+-                scans replace generated reports. Save Word keeps each page as a
+-                fixed image. Download editable forms from Weekly reports or
+-                Documents.
++                Print the first sheet separately for soft binding. The inner
++                title counts as page i. Signed scans replace generated reports.
++                Save Word keeps each page as a fixed image. Download editable
++                forms from Weekly reports or Documents.
+                 {(!p.thanks || !p.host || !p.adviser) &&
+                   " Complete any missing front matter in your profile."}
+               </p>
+diff --git a/lib/model.ts b/lib/model.ts
+index fa46ea9..385c974 100644
+--- a/lib/model.ts
++++ b/lib/model.ts
+@@ -41,9 +41,10 @@ export const extra = [
+   ["other", "Other supporting documents"],
+ ];
+ export const front = [
+-  ["cover", "Title Page"],
++  ["cover", "Soft-binding cover"],
+   ["thanks", "Acknowledgement"],
+   ["host", "Host Training Establishment Profile"],
++  ["hostLogo", "Host company logo"],
+ ];
+ export const types = [...front, ...sections.flatMap((s) => s.items), ...extra];
+ export const title = (key: string) =>
+@@ -254,3 +255,29 @@ export function appendixFields(
+     review: rating ? covered : short(period.monitor),
+   };
+ }
++
++// Printed front matter starts with the unnumbered inner title as i.
++export function romanPage(page: number) {
++  if (!Number.isSafeInteger(page) || page < 1)
++    throw RangeError("Expected a positive page number");
++  let result = "";
++  for (const [value, symbol] of [
++    [1000, "m"],
++    [900, "cm"],
++    [500, "d"],
++    [400, "cd"],
++    [100, "c"],
++    [90, "xc"],
++    [50, "l"],
++    [40, "xl"],
++    [10, "x"],
++    [9, "ix"],
++    [5, "v"],
++    [4, "iv"],
++    [1, "i"],
++  ] as const) {
++    result += symbol.repeat(Math.floor(page / value));
++    page %= value;
++  }
++  return result;
++}
+diff --git a/lib/portfolio.ts b/lib/portfolio.ts
+index 6e840ea..a9f291a 100644
+--- a/lib/portfolio.ts
++++ b/lib/portfolio.ts
+@@ -1,6 +1,7 @@
+ import { PDFDocument, PDFPage, PDFFont, rgb, degrees } from "pdf-lib";
+ import fontkit from "@pdf-lib/fontkit";
+ import {
++  romanPage,
+   State,
+   Doc,
+   Week,
+@@ -82,14 +83,21 @@ export async function portfolio(s: State) {
+     }
+     return out;
+   }
+-  function page(name = "", documentPage = false) {
++  // Preview links use physical sheet numbers. Printing starts at the inner title.
++  let outerSheets = 0;
++  let frontMatter = true;
++  const printed = (sheet: number, roman: boolean) =>
++    roman ? romanPage(sheet - outerSheets) : String(sheet - outerSheets);
++  function page(
++    name = "",
++    kind: "firstDivider" | "cover" | "title" | "inside" | "scan" = "inside",
++  ) {
+     pg = pdf.addPage([W, H]);
+-    const offset = documentPage ? 12 : 0;
+-    write("Republic of the Philippines", mid, 45 - offset, 9, normal, true);
++    write("Republic of the Philippines", mid, 33, 9, normal, true);
+     write(
+       "NATIONAL AVIATION ACADEMY OF THE PHILIPPINES",
+       mid,
+-      60 - offset,
++      48,
+       13,
+       bold,
+       true,
+@@ -97,7 +105,7 @@ export async function portfolio(s: State) {
+     write(
+       "The National Professional Institution for Aviation",
+       mid,
+-      73 - offset,
++      61,
+       9,
+       normal,
+       true,
+@@ -105,43 +113,54 @@ export async function portfolio(s: State) {
+     write(
+       "(Formerly Philippine State College of Aeronautics)",
+       mid,
+-      84 - offset,
++      72,
+       8,
+       normal,
+       true,
+     );
++    write("INSTITUTE OF COMPUTER STUDIES", mid, 88, 12, bold, true, blue);
++    const rule = (top: number) =>
++      pg.drawLine({
++        start: { x: L, y: H - top },
++        end: { x: R, y: H - top },
++        thickness: 0.65,
++        color: ink,
++      });
++    if (kind === "cover") {
++      pg.drawImage(footer, {
++        x: 94,
++        y: 24,
++        width: 480,
++        height: (480 * footer.height) / footer.width,
++      });
++      y = 136;
++      return;
++    }
++    if (kind === "firstDivider") return;
++    rule(95);
++    if (kind === "title") {
++      y = 150;
++      return;
++    }
++    const bottom = frontMatter ? H - 38 : H - 50;
++    rule(bottom);
+     write(
+-      "INSTITUTE OF COMPUTER STUDIES",
++      printed(pdf.getPageCount(), frontMatter),
+       mid,
+-      99 - offset,
+-      12,
+-      bold,
++      bottom + (frontMatter ? 23 : 13),
++      9,
++      normal,
+       true,
+-      blue,
+     );
+-    if (documentPage) {
+-      for (const top of [94, H - 50]) {
+-        pg.drawLine({
+-          start: { x: L, y: H - top },
+-          end: { x: R, y: H - top },
+-          thickness: 0.65,
+-          color: ink,
+-        });
+-      }
+-      write(String(pdf.getPageCount()), mid, H - 39, 9, normal, true);
+-      y = 107;
+-      for (const line of wrap(name.toUpperCase(), bold, 12, width)) {
+-        write(line, mid, y, 12, bold, true);
+-        y += 15;
+-      }
+-      return;
+-    }
+-    pg.drawImage(footer, { x: L, y: 13, width, height: 61 });
+-    y = 142;
++    y = 109;
+     if (name) {
+-      write(name.toUpperCase(), mid, y, 14, bold, true);
+-      y += 34;
+-    }
++      const size = kind === "scan" ? 12 : 14;
++      for (const line of wrap(name.toUpperCase(), bold, size, width)) {
++        write(line, mid, y, size, bold, true);
++        y += size + 3;
++      }
++      y += kind === "scan" ? 0 : 16;
++    } else y = 130;
+   }
+   function para(
+     text: string,
+@@ -156,17 +175,17 @@ export async function portfolio(s: State) {
+       y += size * 1.4;
+     }
+   }
+-  function cover() {
+-    page();
++  function cover(kind: "cover" | "title") {
++    page("", kind);
+     const groups = [
+       [
+-        ["Host Training Establishment", false],
++        ["Host Training Establishment:", false],
+         [p.company.toUpperCase(), true],
+         [p.office ? "(" + p.office + ")" : "", true],
+         [p.address, false],
+       ],
+       [
+-        ["OJT Duration", false],
++        ["OJT Duration:", false],
+         [
+           (fmt(p.start, "long") + " – " + fmt(p.end, "long")).toUpperCase(),
+           true,
+@@ -177,11 +196,11 @@ export async function portfolio(s: State) {
+         [(p.degree || p.course).toUpperCase(), true],
+       ],
+       [
+-        ["Student Trainee", false],
++        ["Student Trainee:", false],
+         [full(p).toUpperCase(), true],
+       ],
+       [
+-        ["Submitted To", false],
++        ["Submitted To:", false],
+         [p.adviser.toUpperCase(), true],
+         ["OJT Adviser", false],
+       ],
+@@ -189,25 +208,80 @@ export async function portfolio(s: State) {
+       [[p.submission.toUpperCase(), true]],
+     ] as [string, boolean][][];
+     let size = 14;
+-    const height = () =>
+-      groups
+-        .flat()
+-        .reduce(
+-          (sum, [t, b]) =>
+-            sum +
+-            (t
+-              ? wrap(t, b ? bold : normal, size, width).length * size * 1.35
+-              : 0),
+-          0,
+-        );
+-    while (height() > 610 && size > 9) size--;
+-    const gap = Math.max(8, (825 - y - height()) / 6);
+-    for (const block of groups) {
+-      for (const [str, b] of block)
+-        if (str) para(str, size, b ? bold : normal, true);
++    const blocks = () =>
++      groups.map((group) =>
++        group.flatMap(([str, strong]) =>
++          str
++            ? wrap(str, strong ? bold : normal, size, width).map((text) => ({
++                text,
++                strong,
++              }))
++            : [],
++        ),
++      );
++    const available = (kind === "cover" ? 793 : 803) - y;
++    while (blocks().flat().length * size * 1.15 > available - 60 && size > 8)
++      size--;
++    const lines = blocks();
++    const leading = Math.min(
++      size * 1.15,
++      (available - 60) / lines.flat().length,
++    );
++    const gap = (available - (lines.flat().length - 1) * leading) / 6;
++    for (const group of lines) {
++      for (const { text, strong } of group) {
++        write(text, mid, y, size, strong ? bold : normal, true);
++        y += leading;
++      }
+       y += gap;
+     }
+   }
++  function narrative(text: string, heading: string) {
++    // Indent paragraphs and justify all but the last line, matching the printed sample.
++    for (const paragraph of text
++      .split(/\r?\n/)
++      .map((s) => s.trim())
++      .filter(Boolean)) {
++      let first = true;
++      const words = paragraph.split(/\s+/);
++      while (words.length) {
++        if (y > 869) page(heading);
++        const left = L + (first ? 36 : 0),
++          room = R - left;
++        const line: string[] = [];
++        let used = 0;
++        while (words.length) {
++          const word = words[0],
++            length = normal.widthOfTextAtSize(word, 12);
++          const next =
++            used +
++            length +
++            (line.length ? normal.widthOfTextAtSize(" ", 12) : 0);
++          if (next > room) break;
++          used = next;
++          line.push(words.shift()!);
++        }
++        if (!line.length) {
++          const piece = wrap(words[0], normal, 12, room)[0];
++          line.push(piece);
++          words[0] = words[0].slice(piece.length);
++          if (!words[0]) words.shift();
++          used = normal.widthOfTextAtSize(piece, 12);
++        }
++        const extra = (room - used) / Math.max(1, line.length - 1);
++        if (words.length && line.length > 1 && extra < 10) {
++          let x = left;
++          for (const word of line) {
++            write(word, x, y);
++            x += normal.widthOfTextAtSize(word + " ", 12) + extra;
++          }
++        } else write(line.join(" "), left, y);
++        first = false;
++        y += 27;
++      }
++      y += 8;
++    }
++  }
+   // A prepared front page already contains the student's own page design.
+   // Every supporting page gets an independent frame, including PDF continuations.
+   function frame(d: Doc, sourceWidth: number, sourceHeight: number) {
+@@ -215,7 +289,7 @@ export async function portfolio(s: State) {
+     const caption =
+       front || !d.caption ? [] : wrap(d.caption, normal, 11, width);
+     if (front) pg = pdf.addPage([W, H]);
+-    else page(title(d.key), true);
++    else page(title(d.key), "scan");
+     const top = front ? 0 : y + 9;
+     const room = front
+       ? H
+@@ -289,6 +363,65 @@ export async function portfolio(s: State) {
+       pg.drawImage(img, { x, y: bottom, width: w, height: h });
+     }
+   }
++  async function photographs(files: Doc[]) {
++    let first = true;
++    for (let i = 0; i < files.length; i++) {
++      const file = files[i];
++      // Keep previously uploaded PDF albums intact.
++      if (file.file.type === "application/pdf") {
++        await attach(file);
++        first = false;
++        continue;
++      }
++      const pair = [file];
++      if (files[i + 1]?.file.type.startsWith("image/")) pair.push(files[++i]);
++      page(first ? title("photos") : "", "scan");
++      let top = first ? 124 : 114;
++      first = false;
++      const descriptions = pair.map((d) => wrap(d.caption, normal, 13, width));
++      const available =
++        H -
++        68 -
++        top -
++        descriptions.reduce((sum, c) => sum + c.length * 16 + 5, 0) -
++        (pair.length - 1) * 14;
++      const images = await Promise.all(
++        pair.map(async (d) => {
++          attachments.set(d.id, pdf.getPageCount());
++          const bytes = await d.file.arrayBuffer();
++          return d.file.type === "image/png"
++            ? pdf.embedPng(bytes)
++            : pdf.embedJpg(bytes);
++        }),
++      );
++      const heights = images.map((img) =>
++        Math.min(
++          (width * img.height) / img.width,
++          pair.length === 1 ? 550 : 390,
++        ),
++      );
++      const factor = Math.min(
++        1,
++        available / heights.reduce((a, b) => a + b, 0),
++      );
++      images.forEach((img, j) => {
++        const height = heights[j] * factor,
++          w = (height * img.width) / img.height;
++        pg.drawImage(img, {
++          x: mid - w / 2,
++          y: H - top - height,
++          width: w,
++          height,
++        });
++        top += height + 14;
++        for (const line of descriptions[j]) {
++          write(line, mid, top, 13, normal, true);
++          top += 16;
++        }
++        top += 5;
++      });
++    }
++  }
+   function drawReport(w: Week, k: string) {
+     const who = w.snapshot!;
+     page(title(k));
+@@ -477,28 +610,60 @@ export async function portfolio(s: State) {
+       .filter((d) => d.key === k)
+       .reverse()
+       .sort((a, b) => a.month.localeCompare(b.month));
+-  for (const k of ["cover", "thanks", "host"] as const) {
++  pages.push({ label: "Soft-binding cover", page: 1 });
++  const outer = docs("cover")[0];
++  if (outer) await attach(outer);
++  else cover("cover");
++  outerSheets = pdf.getPageCount();
++  mark("Title Page");
++  cover("title");
++  for (const k of ["thanks", "host"] as const) {
+     mark(title(k));
+-    if (docs(k).length) await attach(docs(k)[0]);
+-    else if (k === "cover") cover();
+-    else {
+-      page(title(k));
+-      para(p[k]);
++    const replacement = docs(k)[0];
++    if (replacement) {
++      await attach(replacement);
++      continue;
++    }
++    page(title(k));
++    if (k === "host") {
++      const logo = docs("hostLogo")[0];
++      if (logo) {
++        attachments.set(logo.id, pdf.getPageCount());
++        const bytes = await logo.file.arrayBuffer();
++        const image =
++          logo.file.type === "image/png"
++            ? await pdf.embedPng(bytes)
++            : await pdf.embedJpg(bytes);
++        const box = image.scaleToFit(100, 60);
++        pg!.drawImage(image, {
++          x: mid - box.width / 2,
++          y: H - y - box.height + 20,
++          ...box,
++        });
++        y += box.height + 10;
++      }
++      if (p.company) {
++        para(p.company, 12, bold);
++        y += 12;
++      }
+     }
++    narrative(p[k], title(k));
+   }
+   mark("Table of Contents");
+   page("Table of Contents");
+   const contents = pg!;
++  const contentsSheet = pdf.getPageCount();
++  frontMatter = false;
+   const groups = [...sections, { name: "Supporting documents", items: extra }];
+   for (const group of groups) {
+-    let include = false;
++    if (group.items === extra && !extra.some(([key]) => docs(key).length))
++      continue;
++    mark(group.name, true);
++    page("", group === sections[0] ? "firstDivider" : "inside");
++    write(group.name.toUpperCase(), mid, H / 2 + 6, 18, bold, true);
+     for (const [k, label] of group.items) {
+       const weeks = s.weeks.filter((w) => w.snapshot).reverse();
+       if (report(k) ? !weeks.length : !docs(k).length) continue;
+-      if (!include) {
+-        mark(group.name, true);
+-        include = true;
+-      }
+       mark(label);
+       if (report(k)) {
+         for (const w of weeks) {
+@@ -506,22 +671,33 @@ export async function portfolio(s: State) {
+           if (file) await attach(file);
+           else drawReport(w, k);
+         }
+-      } else for (const d of docs(k)) await attach(d);
++      } else if (k === "photos") await photographs(docs(k));
++      else for (const d of docs(k)) await attach(d);
+     }
+   }
+   pg = contents;
+-  y = 177;
++  y = 157;
++  const step = Math.min(25, 706 / Math.max(1, index.length - 1));
+   for (const item of index) {
+-    if (item.heading) {
+-      y += 9;
+-      write(item.label.toUpperCase(), L, y, 12, bold);
+-      y += 20;
+-      continue;
+-    }
+     pages.push(item);
+-    write(item.label, L, y, 11);
+-    write(String(item.page), R - 12, y, 11);
+-    y += 19;
++    const preliminary = item.page <= contentsSheet;
++    const label = item.heading ? item.label.toUpperCase() : item.label;
++    const x = L + (preliminary || item.heading ? 0 : 12);
++    const font = item.heading ? bold : normal;
++    const number = printed(item.page, preliminary);
++    const numX = R - font.widthOfTextAtSize(number, 11);
++    write(label, x, y, 11, font);
++    const begin = x + font.widthOfTextAtSize(label, 11) + 4;
++    if (begin < numX - 4)
++      pg.drawLine({
++        start: { x: begin, y: H - y + 1 },
++        end: { x: numX - 4, y: H - y + 1 },
++        dashArray: [1, 2],
++        thickness: 0.75,
++        color: ink,
++      });
++    write(number, numX, y, 11, font);
++    y += step;
+   }
+   return { pages, attachments, bytes: await pdf.save() };
+ }
+diff --git a/tests/model.test.mjs b/tests/model.test.mjs
+index 17d5818..0d1fa8a 100644
+--- a/tests/model.test.mjs
++++ b/tests/model.test.mjs
+@@ -50,3 +50,9 @@ test("a prefilled monthly evaluation can leave the dates blank",()=>{
+  const c=appendixFields(sample().profile,{start:"",end:"",monitor:""})
+  assert.deepEqual([c.start,c.end,c.review,c.middle],["","","",""])
+ })
++
++import {romanPage} from "../lib/model.ts"
++test("front matter counts the inner title as i and handles longer narratives",()=>{
++ assert.deepEqual([1,2,3,4,5,9,14,40,49].map(romanPage),["i","ii","iii","iv","v","ix","xiv","xl","xlix"])
++ assert.throws(()=>romanPage(0),RangeError)
++})
