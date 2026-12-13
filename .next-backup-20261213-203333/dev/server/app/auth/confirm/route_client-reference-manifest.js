@@ -1,0 +1,1 @@
+globalThis.__RSC_MANIFEST=(globalThis.__RSC_MANIFEST||{});globalThis.__RSC_MANIFEST["/auth/confirm/route"]={"moduleLoading":{"prefix":"/_next/"},"ssrModuleMapping":{},"edgeSSRModuleMapping":{},"clientModules":{},"entryCSSFiles":{"C:\\Users\\Kurea\\Desktop\\OJT\\OJTfolio\\OJTfolio\\app\\auth\\confirm\\route":[]},"rscModuleMapping":{},"edgeRscModuleMapping":{}};

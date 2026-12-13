@@ -1,6 +1,8 @@
 # OJTfolio
 
-This Next.js and TypeScript starter runs without a backend. It uses IndexedDB for browser storage. The example workspace uses invented student data. Only use test data until you have reviewed storage, privacy, and school policies.
+**Start with [supabase/AUTH.md](supabase/AUTH.md)** to enable student registration, email confirmation and sign-in. Use the two Supabase values in .env.local and add the callback URL to Supabase Auth. No new SQL is needed for sign-in. Until you configure Supabase, you can use Explore demo with fictional data.
+
+This release uses Supabase Auth for student accounts and browser storage for portfolio data. Use a personal device. Earlier unowned local data stays separate. Export any important files from the previous build before switching versions.
 
 ## 1. Run it locally
 
@@ -15,15 +17,15 @@ Open http://localhost:3000 in a current Chrome or Edge browser. The install scri
 
 ## 2. Follow one week end to end
 
-1. The initial screen is a sample. Open Week 5, go to Review and finalize. The total rises from 160 to 184 because only finalized weeks count. Download both Word forms. Blank supervisor fields are intentional.
+1. Select Explore demo or open the sample from the account menu. Open Week 5, go to Review and finalize. The total rises from 160 to 184 because only finalized weeks count. Download both Word forms. Blank supervisor fields are intentional.
 2. Return to that week and upload a PDF or image for each reviewed form. For testing use public/examples/A1.pdf and B1.pdf. Those files are explicitly unsigned examples. A scan replaces just its own generated section. The app does not verify signatures. The original Word download remains available.
 3. Use Documents → Upload document for Appendix C and choose the evaluation month. The next upload for that month replaces the previous one. Use one multi-page PDF per scan or month. Keep the originals. Additional supporting files can be uploaded separately.
 4. Check the PDF preview and use its section picker. Save the PDF. The contents page reflects actual page numbers and skips absent attachments. Review all pages before printing. The PDF is a separate layout from the Word forms. Prefer signed scans for the final copy.
-5. Use the account menu → Open my own portfolio. Complete your student and placement details and save. Use the same menu to edit front matter. The demo is isolated. The Documents page can override the generated title page, acknowledgement and host profile with prepared copies.
+5. Sign in to open your own portfolio. If you are signed in and viewing the sample, use the account menu → Open my own portfolio. Complete your student and placement details and save. Use the same menu to edit front matter. The demo is isolated. The Documents page can override the generated title page, acknowledgement and host profile with prepared copies.
 6. Start a new weekly report. In A enter the monitoring date and reflection. In B use one day per date and one group per type of work. Hours belong to each group. Type one task per line. Use Save draft before closing. To revise a finalized week, keep a copy of any scans, remove those scans, and reopen the week as a draft.
 7. Check off requirements only after meeting them at school. Adviser review and submission happen outside this app. The checklist is manual, including the weekly and monthly items. Use the upload counts to cross-check. The app does not infer holidays or enforce a complete schedule.
 
-**Local storage is temporary.** Records belong to this browser profile and origin. They do not follow you from the hosted preview to localhost. Clearing site data, storage eviction, ending a private session or losing access to the preview can remove access to your data. Do not use shared computers for actual records. Avoid simultaneous editing in multiple tabs. Keep your original scans and download copies regularly. There is no cloud account, recovery service, automatic draft saving or import from a finished portfolio.
+**Local storage is temporary.** Records belong to this browser profile and origin. They do not follow you from the hosted preview to localhost. Clearing site data, storage eviction, ending a private session or losing access to the preview can remove access to your data. Do not use shared computers for actual records. Avoid simultaneous editing in multiple tabs. Keep your original scans and download copies regularly. The student account alone cannot restore a lost local portfolio. Drafts require an explicit save.
 
 ## 3. Trace the code
 
@@ -31,7 +33,11 @@ Open http://localhost:3000 in a current Chrome or Edge browser. The install scri
 | --- | --- |
 | lib/model.ts | Profile, weekly tasks, hour totals, checklist groups, sample records |
 | lib/store.ts | Browser database, example and personal workspace selection, file downloads |
-| app/page.tsx | Dashboard, forms, navigation, checklist and document management |
+| app/page.tsx | Sign-in, registration, verification instructions and session checks |
+| app/api/auth/route.ts | Supabase registration, login, resend, logout and session endpoint |
+| app/auth/confirm/route.ts | Email verification callback |
+| lib/auth-server.ts | Supabase server client, confirmation checks and cookie handling |
+| app/Workspace.tsx | Dashboard, forms, navigation, checklist and document management |
 | app/Forms.tsx | Draft and finalization rules, profile and upload validation |
 | lib/word.ts | JSZip and WordprocessingML edits to the two supplied templates |
 | lib/portfolio.ts | PDF assembly with pdf-lib and fontkit, scan precedence and contents |
@@ -48,10 +54,10 @@ The supplied 2024 manual, printed pages 5, 11–12, 15–16 and 34, informs the 
 
 The Word templates retain their Letter page size and school header and footer. The PDF uses long bond paper (8½ × 13 inches), a 1½-inch left content margin and a 1-inch right margin for generated text. Liberation Sans is used in the PDF as an Arial-compatible font. The cover follows the screenshot and uses the template footer. Supply your own approved title page if school and ICS logos are required. Confirm fonts and physical margins before binding. Uploaded images need captions where applicable. Include captions inside uploaded photo PDFs. For reliable imports, flatten annotations and signatures to visible page content before uploading. Digitally signed originals must be retained separately. Check unusual fonts, rotated scans and long reports in the preview. The browser needs enough memory for all attachments, with a 25 MB limit per file.
 
-## 5. Add Supabase in small steps
+## 5. Extend verified accounts with portfolio sync
 
-1. Create an isolated Supabase development project. Review the SQL in supabase/ and run it once in that project. It is a starter migration, not connected to the app. It creates three tables with student ownership checks and an owner-only private bucket. Verify there are no broader existing Storage policies.
-2. Install `@supabase/supabase-js` and `@supabase/ssr`. Put the project URL and publishable key in .env.local as NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY. Keep privileged keys off the client. Add sign-in, session renewal and sign-out. Verify identities server-side with the current Supabase SSR guidance.
+1. Follow [the Supabase setup guide](supabase/SETUP.md). Run the SQL files in order, copy .env.example to .env.local, then run the connection check. The app still uses local browser storage until the integration steps below are complete.
+2. The app uses HTTP-only cookies. Add database and Storage calls on the server using the verified signed-in user and the publishable key. Never accept an owner ID supplied by the browser as proof of identity.
 3. Start with profile persistence only. Map each account to its own portfolio. Replace the personal branch of lib/store.ts with a repository that loads the profile and checklist. Keep sample data local. Test with two accounts. Account B must be unable to read or update A’s rows even if it knows an ID.
 4. Persist weeks individually. Validate dates, overlaps, hours, ownership, snapshot freezing and transitions on the server. Add a database exclusion constraint or transactional check for overlapping periods. Store the student and host snapshot at finalization. Use optimistic concurrency to prevent stale edits. The starter SQL enforces ownership and uniqueness, not every business rule.
 5. Upload files to the private bucket using paths like user-id/portfolio-id/random-uuid.pdf. Validate content, size and access on the server. Scan files before processing. Store metadata only in documents. Use month-start dates for C. Save new objects under new keys, commit the row change and only then clean up old objects. Use short-lived signed URLs or authenticated downloads. Verify that a second user cannot list, download, replace or delete another user's files.

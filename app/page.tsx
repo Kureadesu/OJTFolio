@@ -1,723 +1,471 @@
 "use client";
-import { useState, useRef, useEffect } from "react";
+
+import { useState, useEffect, useRef, useCallback } from "react";
 import {
-  LayoutGrid,
-  FolderOpen,
-  ClipboardList,
-  SquareCheckBig,
-  ChevronDown,
-  ChevronRight,
-  CalendarDays,
-  Building2,
-  Eye,
-  Plus,
   ArrowRight,
-  FileText,
-  GraduationCap,
-  BriefcaseBusiness,
-  FileCheck2,
-  Upload,
-  Download,
-  ImageIcon,
-  Check,
-  X,
-  Trash2,
-  UserRound,
-  BookOpen,
-  PenLine,
-  HardDrive,
-  Clock3,
   LoaderCircle,
+  Mail,
+  Eye,
+  EyeOff,
+  MailCheck,
+  ArrowLeft,
+  KeyRound,
+  BookOpen,
 } from "lucide-react";
-import {
-  State,
-  Week,
-  Doc,
-  sections,
-  extra,
-  newWeek,
-  title,
-  fmt,
-  range,
-  hours,
-  status,
-  done,
-  report,
-} from "../lib/model";
-import { load, save, download } from "../lib/store";
-import { ProfileForm, Upload as UploadForm, Editor } from "./Forms";
-import Preview from "./Preview";
-const nav = ["Overview", "Weekly reports", "Documents", "Checklist"];
-const icons = [LayoutGrid, ClipboardList, FolderOpen, SquareCheckBig];
-const descriptions = [
-  "Manage your training progress, reports, and requirements.",
-  "Write and finalize both appendices for each week of training.",
-  "Keep your scans, monthly evaluations, and supporting files together.",
-  "Track school requirements separately from your uploaded files.",
-];
-const topics = [FileCheck2, BriefcaseBusiness, GraduationCap];
-type Panel =
-  | { type: "profile" | "menu" | "guide" | "preview" }
-  | { type: "week"; week: Week }
-  | { type: "upload"; key?: string; weekId?: string; old?: Doc }
-  | { type: "file"; doc: Doc };
+import Workspace from "./Workspace";
+
+type Student = { id: string; email: string };
+type Session = { configured: boolean; user: Student | null };
+type Screen = "login" | "register" | "pending" | "resend";
+type Result = {
+  pending?: boolean;
+  user?: Student;
+  message?: string;
+  signedOut?: boolean;
+};
+
+async function send(
+  action: string,
+  email?: string,
+  password?: string,
+): Promise<Result> {
+  const response = await fetch("/api/auth", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action, email, password }),
+    signal: AbortSignal.timeout(20000),
+  });
+  const data: Result = await response.json();
+  if (!response.ok && !data.pending)
+    throw Error(data.message || "Please try again.");
+  return data;
+}
+async function session(): Promise<Session> {
+  const response = await fetch("/api/auth", {
+    cache: "no-store",
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) throw Error();
+  return response.json();
+}
+function announce() {
+  if ("BroadcastChannel" in window) {
+    const channel = new BroadcastChannel("ojtfolio-session");
+    channel.postMessage("change");
+    channel.close();
+  }
+}
 export default function Home() {
-  const [state, setState] = useState<State>(),
-    [demo, mode] = useState(true),
-    [tab, select] = useState(0),
-    [panel, open] = useState<Panel>(),
-    [notice, say] = useState(""),
-    [fault, warn] = useState(""),
-    [group, toggle] = useState(0),
-    [filter, filterBy] = useState("All"),
-    [remove, ask] = useState(false);
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    load()
-      .then((v) => {
-        setState(v.data);
-        mode(v.mode);
-      })
-      .catch(() =>
-        warn(
-          "Browser storage is unavailable. Enable local site data and reload.",
-        ),
-      );
+  const [current, setCurrent] = useState<Session>();
+  const [demo, preview] = useState(false);
+  const [offline, fail] = useState(false);
+  const [feedback, note] = useState("");
+  const request = useRef(0);
+  const refresh = useCallback(async () => {
+    const ticket = ++request.current;
+    try {
+      const result = await session();
+      if (ticket !== request.current) return;
+      fail(false);
+      setCurrent(result);
+      if (result.user) preview(false);
+    } catch {
+      if (ticket === request.current) fail(true);
+    }
   }, []);
   useEffect(() => {
-    const d = dialog.current;
-    if (panel) {
-      d?.showModal();
-      d?.scrollTo(0, 0);
-    } else d?.close();
-    ask(false);
-    warn("");
-  }, [panel]);
-  useEffect(() => {
-    if (notice) {
-      const t = setTimeout(() => say(""), 3200);
-      return () => clearTimeout(t);
+    const params = new URLSearchParams(window.location.search);
+    const outcome = params.get("auth");
+    if (outcome) {
+      history.replaceState(null, "", "/");
+      if (outcome === "confirmed") {
+        note("Email confirmed. You can sign in.");
+        announce();
+      } else if (outcome === "signin")
+        note(
+          "Sign in with your email and password to finish. If your email still needs verification, request a new link.",
+        );
+      else if (outcome === "expired")
+        note(
+          "That verification link expired or was already used. Sign in or request another email.",
+        );
+      else
+        note(
+          "Couldn’t confirm this link. Check your connection and try signing in.",
+        );
     }
-  }, [notice]);
-  if (!state)
+    const check = () => {
+      if (!document.hidden) void refresh();
+    };
+    const channel =
+      "BroadcastChannel" in window
+        ? new BroadcastChannel("ojtfolio-session")
+        : null;
+    if (channel) channel.onmessage = () => void refresh();
+    void refresh();
+    document.addEventListener("visibilitychange", check);
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) check();
+    };
+    window.addEventListener("pageshow", restore);
+    const timer = setInterval(check, 5 * 60 * 1000);
+    return () => {
+      request.current++;
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("pageshow", restore);
+      clearInterval(timer);
+      channel?.close();
+    };
+  }, [refresh]);
+  async function login() {
+    const result = await session();
+    if (!result.user)
+      throw Error(
+        "Sign-in could not be saved. Allow cookies for this site and try again.",
+      );
+    request.current++;
+    setCurrent(result);
+    preview(false);
+    note("");
+    announce();
+  }
+  async function exit() {
+    if (demo) {
+      preview(false);
+      return;
+    }
+    const result = await send("logout");
+    if (!result.signedOut) throw Error();
+    request.current++;
+    setCurrent({ configured: true, user: null });
+    note("You’re signed out.");
+    announce();
+  }
+  if (!current)
     return (
       <div className="loading">
-        {fault || <LoaderCircle className="spin" />}
+        {offline ? (
+          <>
+            <p>
+              Unable to check your session. Check your connection and retry.
+            </p>
+            <button
+              onClick={() => {
+                fail(false);
+                void refresh();
+              }}
+            >
+              Retry
+            </button>
+          </>
+        ) : (
+          <>
+            <LoaderCircle className="spin" /> Opening OJTfolio…
+          </>
+        )}
       </div>
     );
-  const s = state,
-    p = s.profile,
-    profile = () => open({ type: "profile" }),
-    close = () => open(undefined);
-  const go = (i: number) => {
-    select(i);
-    filterBy("All");
-    close();
-    window.scrollTo(0, 0);
-  };
-  async function switchMode() {
-    const v = await load(!demo);
-    mode(v.mode);
-    setState(v.data);
-    go(0);
-    if (!v.data.profile.first) profile();
-  }
-  async function commit(data: State, msg: string) {
-    try {
-      await save(data, demo);
-      setState(data);
-      say(msg);
-      if (panel?.type === "week" && msg === "Reports finalized")
-        open({
-          type: "week",
-          week: data.weeks.find((w) => w.id === panel.week.id)!,
-        });
-      else if (panel?.type === "upload" && panel.weekId)
-        open({
-          type: "week",
-          week: data.weeks.find((w) => w.id === panel.weekId)!,
-        });
-      else close();
-    } catch {
-      warn(
-        "Couldn't save. Check available browser storage or try a smaller file.",
-      );
-    }
-  }
-  const edit = (week: Week) => open({ type: "week", week });
-  const create = () => (p.first ? edit(newWeek(s)) : profile());
-  const upload = (key?: string, weekId?: string) =>
-    open({ type: "upload", key, weekId });
-  const view = (doc: Doc) => open({ type: "file", doc });
-  const check = (key: string) => {
-    const next = {
-      ...s,
-      checked: done(s, key)
-        ? s.checked.filter((x) => x !== key)
-        : [...s.checked, key],
-    };
-    setState(next);
-    save(next, demo).catch(() => {
-      setState((current) => (current === next ? s : current));
-      warn("Could not save this change. Check browser storage.");
-    });
-  };
-  const count = (items: string[][]) => items.filter(([k]) => done(s, k)).length;
-  const total = +s.weeks
-      .filter((w) => w.snapshot)
-      .reduce((n, w) => n + hours(w), 0)
-      .toFixed(2),
-    percent = Math.round((total / +p.goal) * 100);
-  const file = panel?.type === "file" ? panel.doc : undefined;
-  const heading =
-    panel?.type === "week"
-      ? s.weeks.find((w) => w.id === panel.week.id)
-        ? "Week " + panel.week.num
-        : "New weekly report"
-      : panel?.type === "profile"
-        ? "Student profile"
-        : panel?.type === "preview"
-          ? "Portfolio preview"
-          : panel?.type === "menu"
-            ? "Your workspace"
-            : panel?.type === "guide"
-              ? "OJT guide"
-              : panel?.type === "upload"
-                ? panel.old
-                  ? "Replace document"
-                  : "Upload document"
-                : file?.file.name;
-  const files = s.docs.filter(
-    (d) =>
-      filter === "All" ||
-      (filter === "Scans"
-        ? report(d.key)
-        : filter === "Appendix C"
-          ? d.key === "C"
-          : !report(d.key) && d.key !== "C"),
-  );
-  const weekRows = tab === 0 ? s.weeks.slice(0, 4) : s.weeks;
-  const docRows = tab === 0 ? s.docs.slice(0, 4) : files;
-  const init = [p.first[0], p.last[0]].join("").toUpperCase();
-  const checklist = [
-    ...sections,
-    {
-      name: "Manual and adviser reminders",
-      items: [
-        ...extra.slice(0, -1),
-        ["accredit", "Check HTE accreditation and signed agreement"],
-        ["interview", "ICS exit interview"],
-        ["print", "Yellow soft binding and final portfolio submission"],
-      ],
-    },
-  ];
-  return (
-    <>
-      <header>
-        <div className="shell">
-          <button className="brand" onClick={() => go(0)}>
-            <img src="/mark.svg" alt="" />
-            OJT<span>folio</span>
-          </button>
-          <nav>
-            {nav.map((label, i) => {
-              const Icon = icons[i];
-              return (
-                <button
-                  className={tab === i ? "active" : ""}
-                  key={i}
-                  onClick={() => go(i)}
-                >
-                  <Icon />
-                  {label}
-                </button>
-              );
-            })}
-          </nav>
-          <div className="user">
-            <button
-              className="icon"
-              aria-label="OJT guide"
-              title="OJT guide"
-              onClick={() => open({ type: "guide" })}
-            >
-              <BookOpen />
-            </button>
-            <button className="account" onClick={() => open({ type: "menu" })}>
-              <span className="avatar">{init || <UserRound />}</span>
-              <span>
-                {p.first ? p.first + " " + p.last : "Set up profile"}
-                <small>{demo ? "Demo student" : "Student"}</small>
-              </span>
-              <ChevronDown />
+  if (current.user || demo)
+    return (
+      <>
+        {offline && (
+          <div className="connection-banner">
+            Session check failed. Check your connection.{" "}
+            <button className="link" onClick={refresh}>
+              Retry
             </button>
           </div>
-        </div>
-      </header>
-      <main className="shell">
-        <div className="intro">
-          <div>
-            <h1>{tab ? nav[tab] : "Portfolio overview"}</h1>
-            <p>{descriptions[tab]}</p>
-          </div>
-          <div className="inline">
-            {tab !== 2 && (
-              <button onClick={() => open({ type: "preview" })}>
-                <Eye /> Preview portfolio
-              </button>
-            )}
-            {tab < 2 ? (
-              <button className="primary" onClick={create}>
-                <Plus /> New report
-              </button>
-            ) : (
-              <button className="primary" onClick={() => upload()}>
-                <Upload /> Upload document
-              </button>
-            )}
-          </div>
-        </div>
-        {!panel && fault && <p role="alert">{fault}</p>}
-        {tab === 0 && (
-          <section className="hero">
-            <div className="heroInner">
-              <div className="progressLabel">
-                <Clock3 /> Training progress
-              </div>
-              <div className="measure">
-                <strong>{total}</strong>
-                <span>/ {p.goal} hours</span>
-                <b>{percent}%</b>
-              </div>
-              <div className="track">
-                <div style={{ width: Math.min(percent, 100) + "%" }} />
-              </div>
-              <div className="metadata">
-                <button onClick={profile}>
-                  <Building2 />
-                  {p.company || "Add training details"}
-                </button>
-                {p.start && (
-                  <span>
-                    <CalendarDays />
-                    {fmt(p.start)} – {fmt(p.end)}
-                  </span>
-                )}
-              </div>
-            </div>
-          </section>
         )}
-        <div className={tab ? "" : "dashboard"}>
-          {tab <= 1 && (
-            <section className="card weeks">
-              <div className="cardTitle">
-                <h2>Weekly reports</h2>
-                {!tab ? (
-                  <button className="link" onClick={() => go(1)}>
-                    View all <ArrowRight />
-                  </button>
-                ) : (
-                  <span className="muted">{s.weeks.length} weeks</span>
-                )}
-              </div>
-              {weekRows.length ? (
-                <>
-                  <div className="weekRow labels">
-                    <span>Week</span>
-                    <span>Period</span>
-                    <span>Hours</span>
-                    <span>Status</span>
-                  </div>
-                  {weekRows.map((w) => {
-                    const st = status(s, w);
-                    return (
-                      <button
-                        key={w.id}
-                        onClick={() => edit(w)}
-                        className="weekRow row"
-                      >
-                        <strong>
-                          <i>
-                            <CalendarDays />
-                          </i>
-                          Week {w.num}
-                        </strong>
-                        <span>{range(w)}</span>
-                        <span>{hours(w)} hrs</span>
-                        <span className={"pill " + st}>{st}</span>
-                        <ChevronRight />
-                      </button>
-                    );
-                  })}
-                </>
-              ) : (
-                <div className="empty">
-                  Create your first weekly report to start tracking hours.
-                  <button onClick={create}>
-                    <Plus />
-                    New report
-                  </button>
-                </div>
-              )}
-            </section>
-          )}
-          {!tab && (
-            <section className="card requirements">
-              <div className="cardTitle">
-                <h2>OJT checklist</h2>
-                <button className="link" onClick={() => go(3)}>
-                  View all <ArrowRight />
-                </button>
-              </div>
-              {sections.map(({ name, items }, i) => {
-                const Icon = topics[i];
-                return (
-                  <button
-                    key={name}
-                    className={"stage row tone" + i}
-                    onClick={() => {
-                      toggle(i);
-                      go(3);
-                    }}
-                  >
-                    <i>
-                      <Icon />
-                    </i>
-                    <div>
-                      <div className="spread">
-                        <strong>{name}</strong>
-                        <span>
-                          {count(items)}/{items.length}
-                        </span>
-                      </div>
-                      <div className="track">
-                        <div
-                          style={{
-                            width: (100 * count(items)) / items.length + "%",
-                          }}
-                        />
-                      </div>
-                    </div>
-                    <ChevronRight />
-                  </button>
-                );
-              })}
-            </section>
-          )}
-          {(tab === 0 || tab === 2) && (
-            <section className="card recent">
-              <div className="cardTitle">
-                <h2>{tab ? "Your documents" : "Recent documents"}</h2>
-                {!tab && (
-                  <button className="link" onClick={() => upload()}>
-                    <Upload /> Upload document
-                  </button>
-                )}
-              </div>
-              {tab === 2 && (
-                <div className="tabs">
-                  {["All", "Scans", "Appendix C", "Other"].map((k) => (
-                    <button
-                      key={k}
-                      className={filter === k ? "selected" : ""}
-                      onClick={() => filterBy(k)}
-                    >
-                      {k}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {docRows.length ? (
-                docRows.map((d) => (
-                  <div className="fileRow" key={d.id}>
-                    <button className="row" onClick={() => view(d)}>
-                      <i
-                        className={
-                          d.file.type === "application/pdf" ? "pdf" : ""
-                        }
-                      >
-                        {d.file.type === "application/pdf" ? (
-                          <FileText />
-                        ) : (
-                          <ImageIcon />
-                        )}
-                      </i>
-                      <div>
-                        <strong>{d.file.name}</strong>
-                        <small>
-                          {report(d.key)
-                            ? "Week " +
-                              s.weeks.find((w) => w.id === d.week)?.num +
-                              " · Appendix " +
-                              d.key +
-                              " · "
-                            : d.key === "C"
-                              ? d.month + " · Appendix C · "
-                              : ""}
-                          {title(d.key)}
-                        </small>
-                      </div>
-                    </button>
-                    <button
-                      className="icon"
-                      aria-label={"Download " + d.file.name}
-                      onClick={() => download(d.file, d.file.name)}
-                    >
-                      <Download />
-                    </button>
-                    <button
-                      className="icon"
-                      aria-label={"Manage " + d.file.name}
-                      onClick={() => view(d)}
-                    >
-                      <ChevronRight />
-                    </button>
-                  </div>
-                ))
-              ) : (
-                <div className="empty">
-                  <FolderOpen />
-                  {filter === "All"
-                    ? "Add a signed scan, monthly evaluation, or supporting document."
-                    : "No documents in this category."}
-                </div>
-              )}
-            </section>
-          )}
-          {tab === 3 && (
-            <>
-              <p className="hint">
-                Check items after meeting the school requirement. For recurring
-                reports, check only when all weeks or months are complete. File
-                counts help you see what’s attached.
-              </p>
-              {checklist.map(({ items, name }, i) => (
-                <section key={name} className={"card check tone" + i}>
-                  <button
-                    className="cardTitle row"
-                    onClick={() => toggle(group === i ? -1 : i)}
-                  >
-                    <h2>{name}</h2>
-                    <span>
-                      {count(items)} / {items.length}{" "}
-                      {group === i ? <ChevronDown /> : <ChevronRight />}
-                    </span>
-                  </button>
-                  {group === i &&
-                    items.map(([k, label]) => (
-                      <div className="checkRow" key={k}>
-                        <label>
-                          <input
-                            type="checkbox"
-                            checked={done(s, k)}
-                            onChange={() => check(k)}
-                          />
-                          <span>
-                            {report(k) || k === "C"
-                              ? "Appendix " + k + " · "
-                              : ""}
-                            {label}
-                            <small>
-                              {report(k)
-                                ? s.weeks.filter((w) => w.snapshot).length +
-                                  " finalized · "
-                                : ""}
-                              {!["accredit", "interview", "print"].includes(
-                                k,
-                              ) &&
-                                s.docs.filter((d) => d.key === k).length +
-                                  " uploaded"}
-                            </small>
-                          </span>
-                        </label>
-                        {!["accredit", "interview", "print"].includes(k) && (
-                          <button className="link" onClick={() => upload(k)}>
-                            <Upload /> Upload
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                </section>
-              ))}
-            </>
-          )}
-        </div>
-        <footer>
-          <span>
-            <HardDrive /> Saved in this browser only
-          </span>
-          {demo ? (
-            <button className="link" onClick={switchMode}>
-              Start my own portfolio <ArrowRight />
-            </button>
-          ) : (
-            <button className="link" onClick={profile}>
-              Edit profile
-            </button>
-          )}
-        </footer>
-      </main>
-      <dialog
-        ref={dialog}
-        onCancel={close}
-        className={panel?.type === "preview" || file ? "wide" : ""}
-        aria-label={heading}
-      >
-        <div className="dialogHead">
-          <h2>{heading}</h2>
-          <button className="icon" aria-label="Close" onClick={close}>
-            <X />
-          </button>
-        </div>
-        <div className="dialogBody" key={panel?.type}>
-          {fault && <p role="alert">{fault}</p>}
-          {panel?.type === "profile" && <ProfileForm s={s} commit={commit} />}
-          {panel?.type === "week" && (
-            <Editor
-              key={panel.week.id + String(!!panel.week.snapshot)}
-              s={s}
-              commit={commit}
-              upload={(k) => upload(k, panel.week.id)}
-              view={view}
-              week={panel.week}
-            />
-          )}
-          {panel?.type === "upload" && (
-            <UploadForm
-              s={s}
-              commit={commit}
-              initial={panel.key}
-              id={panel.weekId}
-              old={panel.old}
-            />
-          )}
-          {panel?.type === "menu" && (
-            <div className="menu">
-              <p>
-                {demo
-                  ? "You’re using a sample portfolio. Your own portfolio is stored separately."
-                  : "You’re using your personal portfolio."}{" "}
-                Data stays in this browser and can be lost if site data is
-                cleared. Keep copies of your originals.
-              </p>
-              <button className="primary" onClick={switchMode}>
-                {demo ? "Open my own portfolio" : "Open sample portfolio"}
-                <ArrowRight />
-              </button>
-              <button onClick={profile}>
-                <PenLine /> Edit {demo ? "sample " : ""}profile and title page
-              </button>
-              <button onClick={() => open({ type: "guide" })}>
-                <BookOpen /> OJT guide
-              </button>
-            </div>
-          )}
-          {panel?.type === "guide" && (
-            <>
-              <h3>1. Set up your portfolio</h3>
-              <p>
-                Open your profile to switch from the sample, set your dates and
-                hour target, and write your acknowledgement and host profile.
-                The 2024 manual lists 486 hours for its BSIT and BSIS programs.
-                Confirm your program with your adviser.
-              </p>
-              <h3>2. Prepare both reports each week</h3>
-              <p>
-                Write your reflection in Appendix A. In Appendix B, log each
-                workday’s tasks and hours. Finalize the week to count its hours
-                and download both Word forms. Get your supervisor’s signatures
-                and submit them to your adviser outside the app.
-              </p>
-              <h3>3. Keep signed copies</h3>
-              <p>
-                Attach the reviewed scans to the corresponding week. Upload the
-                supervisor’s monthly evaluation under Appendix C. Keep
-                multi-page scans together in a single PDF. Only upload workplace
-                pictures with permission and captions.
-              </p>
-              <h3>4. Check the portfolio</h3>
-              <p>
-                Use the checklist and preview before printing. The manual
-                specifies 8½ × 13 inch paper and a yellow soft cover. Check the
-                required school and ICS logos with your adviser. You can upload
-                an approved title page to replace the generated one.
-              </p>
-              <p className="hint">
-                Based on the supplied portfolio outline and 2024 manual,
-                sections III, IV, VI and page 34.
-              </p>
-              {process.env.NEXT_PUBLIC_SOURCE_KIT === "1" && (
-                <a href="/OJTfolio.zip" download>
-                  Download source code and developer guide (ZIP)
-                </a>
-              )}
-            </>
-          )}
-          {panel?.type === "preview" && (
-            <>
-              <p className="hint">
-                Includes your front pages, finalized weeks and uploaded
-                documents. Drafts and missing attachments are omitted. Signed
-                scans replace generated reports.
-                {(!p.thanks || !p.host || !p.adviser) &&
-                  " Complete any missing front matter in your profile."}
-              </p>
-              <Preview data={s} />
-            </>
-          )}
-          {file && (
-            <>
-              <div className="spread">
-                <p>{file.caption || title(file.key)}</p>
-                <div className="inline">
-                  <button onClick={() => open({ type: "upload", old: file })}>
-                    Replace
-                  </button>
-                  <button
-                    className="danger"
-                    onClick={() =>
-                      remove
-                        ? commit(
-                            {
-                              ...s,
-                              docs: s.docs.filter((d) => d.id !== file.id),
-                            },
-                            "File removed",
-                          )
-                        : ask(true)
-                    }
-                  >
-                    <Trash2 />
-                    {remove ? "Confirm removal" : "Remove"}
-                  </button>
-                </div>
-              </div>
-              {file.file.type === "application/pdf" ? (
-                <Preview data={s} file={file.file} />
-              ) : (
-                <Photo doc={file} />
-              )}
-            </>
-          )}
-        </div>
-      </dialog>
-      {notice && !panel && (
-        <div role="status">
-          <Check />
-          {notice}
-        </div>
-      )}
-    </>
+        <Workspace
+          key={current.user?.id || "guest"}
+          account={current.user}
+          onExit={exit}
+        />
+      </>
+    );
+  return (
+    <AuthForm
+      configured={current.configured}
+      onLogin={login}
+      onDemo={() => preview(true)}
+      initialNotice={feedback}
+    />
   );
 }
-function Photo({ doc }: { doc: Doc }) {
-  const [url, set] = useState("");
+
+function AuthForm({
+  configured,
+  onLogin,
+  onDemo,
+  initialNotice,
+}: {
+  configured: boolean;
+  onLogin: () => Promise<void>;
+  onDemo: () => void;
+  initialNotice: string;
+}) {
+  const [screen, choose] = useState<Screen>("login");
+  const [email, setEmail] = useState("");
+  const [busy, wait] = useState(false);
+  const [visible, show] = useState(false);
+  const [notice, note] = useState(initialNotice);
+  const [error, fail] = useState("");
+  const [seconds, tick] = useState(0);
+  const login = screen === "login",
+    register = screen === "register",
+    pending = screen === "pending";
+  const passwordNeeded = login || register;
   useEffect(() => {
-    const u = URL.createObjectURL(doc.file);
-    set(u);
-    return () => URL.revokeObjectURL(u);
-  }, [doc]);
-  return url ? (
-    <img className="photo" src={url} alt={doc.caption || doc.file.name} />
-  ) : null;
+    if (seconds <= 0) return;
+    const timer = setTimeout(() => tick(seconds - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [seconds]);
+  function change(screen: Screen) {
+    choose(screen);
+    fail("");
+    note("");
+    show(false);
+  }
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!configured || busy) return;
+    const form = new FormData(e.currentTarget);
+    const password = String(form.get("password") || "");
+    fail("");
+    note("");
+    if (register && password !== form.get("confirm"))
+      return fail("Passwords don’t match. Check both fields.");
+    wait(true);
+    try {
+      const data = await send(
+        passwordNeeded ? screen : "resend",
+        email.trim(),
+        passwordNeeded ? password : undefined,
+      );
+      if (data.user) {
+        await onLogin();
+        return;
+      }
+      if (data.pending) {
+        change("pending");
+        if (!login) tick(60);
+        note(
+          data.message ||
+            (!register
+              ? "If your address is awaiting confirmation, a new link is on its way."
+              : ""),
+        );
+      }
+    } catch (err) {
+      fail(
+        err instanceof Error && err.name === "Error"
+          ? err.message
+          : "Couldn’t connect. Please try again.",
+      );
+    } finally {
+      wait(false);
+    }
+  }
+  const resendBlocked = !passwordNeeded && seconds > 0;
+  return (
+    <div className="auth-page">
+      <div className="auth-header">
+        <div className="brand">
+          <img src="/mark.svg" alt="" />
+          OJT<span>folio</span>
+        </div>
+        <button type="button" className="link" disabled={busy} onClick={onDemo}>
+          Explore demo <ArrowRight />
+        </button>
+      </div>
+      <main className="auth-frame">
+        <aside className="auth-art">
+          <div className="auth-kicker">
+            <BookOpen /> Student workspace
+          </div>
+          <h2>
+            Build your OJT
+            <br />
+            portfolio as you go.
+          </h2>
+          <p>
+            Log training hours, prepare weekly reports, and organize your signed
+            documents.
+          </p>
+        </aside>
+        <section className="auth-fields">
+          {!passwordNeeded && (
+            <div className="mail-icon">
+              <MailCheck />
+            </div>
+          )}
+          <h1>
+            {login
+              ? "Welcome back"
+              : register
+                ? "Create an account"
+                : pending
+                  ? "Check your email"
+                  : "Resend verification"}
+          </h1>
+          <p>
+            {login ? (
+              "Sign in to your student workspace."
+            ) : register ? (
+              "Use an email address you can access."
+            ) : pending ? (
+              <>
+                If <strong>{email}</strong> needs verification, open the latest
+                link in your inbox. Use this browser to sign in automatically.
+              </>
+            ) : (
+              "Enter the email address you used to register."
+            )}
+          </p>
+          {notice && (
+            <div className="auth-notice" aria-live="polite">
+              {notice}
+            </div>
+          )}
+          {!configured && (
+            <div className="auth-notice">
+              This preview has no Supabase connection. Explore the demo, or set
+              the two Supabase values in <code>.env.local</code> to enable
+              accounts.
+            </div>
+          )}
+          <form key={screen} onSubmit={submit}>
+            {!pending && (
+              <label>
+                Email address
+                <span className="entry">
+                  <Mail />
+                  <input
+                    name="email"
+                    type="email"
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                    maxLength={254}
+                    placeholder="student@example.com"
+                    disabled={!configured || busy}
+                  />
+                </span>
+              </label>
+            )}
+            {passwordNeeded && (
+              <>
+                <label htmlFor="password">Password</label>
+                <div className="entry password">
+                  <KeyRound />
+                  <input
+                    name="password"
+                    id="password"
+                    type={visible ? "text" : "password"}
+                    autoComplete={
+                      register ? "new-password" : "current-password"
+                    }
+                    minLength={register ? 8 : 1}
+                    maxLength={1024}
+                    disabled={!configured || busy}
+                    required
+                    placeholder={
+                      register ? "At least 8 characters" : "Enter your password"
+                    }
+                  />
+                  <button
+                    className="icon"
+                    type="button"
+                    onClick={() => show(!visible)}
+                    aria-label={visible ? "Hide password" : "Show password"}
+                  >
+                    {visible ? <EyeOff /> : <Eye />}
+                  </button>
+                </div>
+                {register && (
+                  <label>
+                    Confirm password
+                    <span className="entry">
+                      <KeyRound />
+                      <input
+                        name="confirm"
+                        required
+                        disabled={!configured || busy}
+                        type={visible ? "text" : "password"}
+                        autoComplete="new-password"
+                        placeholder="Repeat your password"
+                      />
+                    </span>
+                  </label>
+                )}
+              </>
+            )}
+            {error && <p role="alert">{error}</p>}
+            <button
+              className="primary submit"
+              disabled={!configured || busy || resendBlocked}
+            >
+              {busy ? <LoaderCircle className="spin" /> : null}
+              {login
+                ? "Sign in"
+                : register
+                  ? "Create account"
+                  : resendBlocked
+                    ? "Resend in " + seconds + "s"
+                    : "Resend verification email"}
+              {!busy && !resendBlocked && <ArrowRight />}
+            </button>
+          </form>
+          {passwordNeeded ? (
+            <>
+              <div className="auth-switch">
+                {login ? "New to OJTfolio?" : "Already have an account?"}{" "}
+                <button
+                  className="link"
+                  disabled={busy}
+                  onClick={() => change(login ? "register" : "login")}
+                >
+                  {login ? "Create an account" : "Sign in"}
+                </button>
+              </div>
+              {login && (
+                <button
+                  className="quiet"
+                  disabled={busy}
+                  onClick={() => change("resend")}
+                >
+                  Resend verification email
+                </button>
+              )}
+            </>
+          ) : (
+            <>
+              <button
+                className="quiet"
+                disabled={busy}
+                onClick={() => change("login")}
+              >
+                <ArrowLeft /> Back to sign in
+              </button>
+              {pending && (
+                <button
+                  className="quiet"
+                  disabled={busy}
+                  onClick={() => change("register")}
+                >
+                  Use a different email
+                </button>
+              )}
+            </>
+          )}
+        </section>
+      </main>
+      {process.env.NEXT_PUBLIC_SOURCE_KIT === "1" && (
+        <a className="source-link" href="/OJTfolio.zip" download>
+          Download project and setup guide
+        </a>
+      )}
+    </div>
+  );
 }
