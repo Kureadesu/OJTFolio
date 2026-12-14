@@ -47,4 +47,4 @@ Open http://localhost:3000. Restart Next.js if you change the environment. If th
 
 Supabase stores the student's account and confirmation status. The Next.js route handlers use the Supabase server client to manage HTTP-only session cookies and call getUser() to validate the signed-in user. The email callback uses PKCE, which ties automatic sign-in to the browser that requested the link. No passwords or session tokens are saved in the portfolio records. Sign-out ends the current browser session. It does not erase local documents.
 
-The portfolio profile, forms, checklist and uploads still live in IndexedDB under the student's account ID. These records do not sync across devices. Student registration verifies control of an email address. It does not establish school enrollment or limit accounts to one domain. The database and Storage migration is separate from this release. See SETUP.md for that schema.
+Personal workspaces use PostgreSQL and private Storage. Follow [cloud setup](CLOUD.md) before signing in.

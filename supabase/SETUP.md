@@ -2,7 +2,7 @@
 
 Use this kit with a **new hosted Supabase project**. It also supports an existing project where you installed the original OJTfolio 001 file. No CLI, database password or paid plan is required for this setup. Supabase creates the PostgreSQL database for you.
 
-For student accounts see [AUTH.md](AUTH.md). These SQL files prepare the database and private Storage bucket for future portfolio sync. The app uses Supabase Auth for sign-in and IndexedDB for portfolio data.
+For student accounts see [AUTH.md](AUTH.md). These SQL files prepare the database and private Storage bucket for personal portfolio storage. See [cloud setup](CLOUD.md).
 
 ## 1. Create or select the project
 
@@ -16,6 +16,7 @@ Open **SQL Editor → New query** in that project. Paste each whole file into a 
 | --- | --- | --- |
 | 001_student_portfolios.sql | Once on a fresh project | Creates three tables, owner policies, unique indexes and the private ojt-files bucket |
 | 002_permissions_and_indexes.sql | After 001, including earlier OJTfolio installations | Limits client permissions and adds search indexes. Safe to run again |
+| 004_cloud_save.sql | After 002 | Account-based load and save functions |
 | 003_verify.sql | Last, and whenever you want to recheck | Read-only report with 13 PASS rows for a fresh installation |
 
 If you already ran the original OJTfolio 001 successfully, **skip 001**. Run 002 and 003. If unsure, run 003 first. Do not drop existing tables or delete the bucket to resolve a naming conflict. If a project contains unrelated tables with these names, use a separate project.
@@ -72,4 +73,4 @@ Use the signed-in user's UUID for the first folder. Store the object key in docu
 
 ## 6. What remains for app integration
 
-Complete the sign-in setup in [AUTH.md](AUTH.md). To sync portfolios, replace the personal workspace branch in lib/store.ts with authenticated database and Storage calls via server routes. Keep the sample workspace local. The database permits each authenticated owner to edit their own records. It does not validate supervisor signatures, implement adviser access, lock finalized records or enforce all task rules. Test with fictional accounts before using personal documents.
+Complete the sign-in setup in [AUTH.md](AUTH.md). See [cloud setup](CLOUD.md) for importing data and checking storage.

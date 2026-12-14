@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Plus,
   Trash2,
@@ -69,8 +69,9 @@ export function ProfileForm({ s, commit }: { s: State; commit: Act }) {
       }}
     >
       <p className="hint">
-        These details fill your title page and new reports. Finalized weeks keep
-        the details you used when you finalized them.
+        These details fill your soft-binding cover, inner title page and new
+        reports. Finalized weeks keep the details you used when you finalized
+        them.
       </p>
       <h3>Student details</h3>
       <div className="fields">
@@ -98,6 +99,10 @@ export function ProfileForm({ s, commit }: { s: State; commit: Act }) {
       </div>
       {field("thanks", "Acknowledgement", "area")}
       {field("host", "Host training establishment profile", "area")}
+      <p className="hint">
+        To add a company logo above the host profile, upload a PNG or JPG under
+        Documents → Host company logo.
+      </p>
       <div className="actions">
         <button className="primary">
           <Check /> Save profile
@@ -569,6 +574,21 @@ function Review({ w }: { w: Week }) {
     </div>
   );
 }
+function Thumbnail({ file }: { file: File }) {
+  const [url, set] = useState("");
+  useEffect(() => {
+    const src = URL.createObjectURL(file);
+    set(src);
+    return () => URL.revokeObjectURL(src);
+  }, [file]);
+  return url ? (
+    <img
+      src={url}
+      alt={file.name}
+      style={{ width: 96, height: 86, objectFit: "contain" }}
+    />
+  ) : null;
+}
 export function Upload({
   s,
   initial = "",
@@ -589,6 +609,31 @@ export function Upload({
     [file, pick] = useState<File>(),
     [err, fail] = useState(""),
     [busy, wait] = useState(false);
+  const batch = k === "photos" && !old;
+  const [pictures, setPictures] = useState<Doc[]>([]);
+  function addPhotos(list: FileList | null) {
+    const selected = Array.from(list ?? []);
+    if (
+      selected.some(
+        (f) =>
+          !["image/jpeg", "image/png"].includes(f.type) ||
+          f.size > 25 * 1024 * 1024,
+      )
+    )
+      return fail("Use JPG or PNG images up to 25 MB each.");
+    fail("");
+    setPictures((current) => [
+      ...current,
+      ...selected.map((file) => ({
+        file,
+        id: crypto.randomUUID(),
+        caption: "",
+        key: "photos",
+        month: "",
+        week: "",
+      })),
+    ]);
+  }
   const prior =
     old ||
     s.docs.find(
@@ -598,15 +643,38 @@ export function Upload({
           ? d.week === week
           : k === "C"
             ? d.month === month
-            : ["cover", "thanks", "host"].includes(k)),
+            : ["cover", "thanks", "host", "hostLogo"].includes(k)),
     );
   async function submit() {
+    if (batch) {
+      if (!pictures.length) return fail("Choose one or more photos.");
+      if (pictures.some((d) => !d.caption.trim()))
+        return fail("Describe each photo before saving.");
+      wait(true);
+      try {
+        for (const d of pictures) {
+          const bitmap = await createImageBitmap(d.file);
+          bitmap.close();
+        }
+        const saved = pictures
+          .map((d) => ({ ...d, caption: d.caption.trim() }))
+          .reverse();
+        await commit({ ...s, docs: [...saved, ...s.docs] }, "Photos saved");
+      } catch {
+        fail("Could not save these photos. Check your images and connection.");
+      } finally {
+        wait(false);
+      }
+      return;
+    }
     if (!file) return fail("Choose a file to upload.");
     if (
       !["application/pdf", "image/jpeg", "image/png"].includes(file.type) ||
       file.size > 25 * 1024 * 1024
     )
       return fail("Use a PDF, PNG or JPEG up to 25 MB.");
+    if (k === "hostLogo" && !file.type.startsWith("image/"))
+      return fail("Choose a PNG or JPG for the logo.");
     if (k === "photos" && !caption.trim())
       return fail("Include a short caption for your pictures.");
     wait(true);
@@ -653,7 +721,11 @@ export function Upload({
           required
           disabled={!!old}
           value={k}
-          onChange={(e) => set(e.target.value)}
+          onChange={(e) => {
+            set(e.target.value);
+            fail("");
+            pick(undefined);
+          }}
         >
           <option value="">Select a requirement</option>
           {types.map(([key, name]) => (
@@ -700,30 +772,97 @@ export function Upload({
           </label>
         </>
       )}
-      <label className="drop">
-        <CloudUpload size={32} />
-        <strong>{file?.name || "Choose a file"}</strong>
-        <span>PDF, JPG or PNG · Up to 25 MB</span>
-        <input
-          aria-label="Choose a file"
-          type="file"
-          accept=".pdf,.jpg,.jpeg,.png"
-          onChange={(e) => pick(e.target.files?.[0])}
-        />
-      </label>
-      {(k === "photos" || file?.type.startsWith("image/")) && (
-        <label>
-          Caption{" "}
-          {file?.type === "application/pdf"
-            ? "· include captions inside your PDF too"
-            : ""}
-          <input
-            value={caption}
-            maxLength={140}
-            required={k === "photos"}
-            onChange={(e) => describe(e.target.value)}
-          />
-        </label>
+      {batch ? (
+        <>
+          <p className="hint">
+            Add a short description to each photo. The portfolio places up to
+            two photos per page in the order shown.
+          </p>
+          <label className="drop">
+            <CloudUpload />
+            <strong>Choose photos</strong>
+            <span>JPG or PNG · Up to 25 MB each</span>
+            <input
+              disabled={busy}
+              aria-label="Choose photos"
+              type="file"
+              multiple
+              accept=".jpg,.jpeg,.png"
+              onChange={(e) => {
+                addPhotos(e.target.files);
+                e.target.value = "";
+              }}
+            />
+          </label>
+          {pictures.map((d, i) => (
+            <div className="inline block" key={d.id}>
+              <Thumbnail file={d.file} />
+              <label style={{ flex: 1, minWidth: 0 }}>
+                Description {i + 1}
+                <input
+                  required
+                  disabled={busy}
+                  maxLength={140}
+                  value={d.caption}
+                  onChange={(e) =>
+                    setPictures(
+                      pictures.map((item) =>
+                        item === d
+                          ? { ...item, caption: e.target.value }
+                          : item,
+                      ),
+                    )
+                  }
+                />
+              </label>
+              <button
+                type="button"
+                disabled={busy}
+                className="icon"
+                aria-label={"Remove photo " + (i + 1)}
+                onClick={() =>
+                  setPictures(pictures.filter((item) => item !== d))
+                }
+              >
+                <Trash2 />
+              </button>
+            </div>
+          ))}
+        </>
+      ) : (
+        <>
+          <label className="drop">
+            <CloudUpload size={32} />
+            <strong>{file?.name || "Choose a file"}</strong>
+            <span>
+              {k === "hostLogo" ? "JPG or PNG" : "PDF, JPG or PNG"} · Up to 25
+              MB
+            </span>
+            <input
+              aria-label="Choose a file"
+              type="file"
+              accept={
+                k === "hostLogo" ? ".jpg,.jpeg,.png" : ".pdf,.jpg,.jpeg,.png"
+              }
+              onChange={(e) => pick(e.target.files?.[0])}
+            />
+          </label>
+          {k !== "hostLogo" &&
+            (k === "photos" || file?.type.startsWith("image/")) && (
+              <label>
+                Caption{" "}
+                {file?.type === "application/pdf"
+                  ? "· include captions inside your PDF too"
+                  : ""}
+                <input
+                  value={caption}
+                  maxLength={140}
+                  required={k === "photos"}
+                  onChange={(e) => describe(e.target.value)}
+                />
+              </label>
+            )}
+        </>
       )}
       <p className="hint">
         {prior
@@ -733,13 +872,25 @@ export function Upload({
             : k === "C"
               ? "Upload one supervisor evaluation per month. "
               : ""}
-        Files are saved only in this browser.
+        {k === "cover" &&
+          "This replaces the outer cover only. Include the footer in your file. The inner title uses your profile. "}
+        {k === "hostLogo" &&
+          "This appears above the generated host profile. An uploaded host profile takes precedence. "}
+        {["thanks", "host"].includes(k) &&
+          "This replaces the entire generated page. Include your own letterhead and page number. "}
+        Personal files use private Supabase Storage. Sample files stay local.
       </p>
       {err && <p role="alert">{err}</p>}
       <div className="actions">
         <button disabled={busy} className="primary">
           <CloudUpload />
-          {busy ? "Checking file…" : prior ? "Replace file" : "Upload document"}
+          {busy
+            ? "Checking file…"
+            : batch
+              ? "Save photos"
+              : prior
+                ? "Replace file"
+                : "Upload document"}
         </button>
       </div>
     </form>

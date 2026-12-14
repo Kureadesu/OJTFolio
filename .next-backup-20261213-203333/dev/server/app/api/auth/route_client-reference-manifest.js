@@ -1,1 +1,0 @@
-globalThis.__RSC_MANIFEST=(globalThis.__RSC_MANIFEST||{});globalThis.__RSC_MANIFEST["/api/auth/route"]={"moduleLoading":{"prefix":"/_next/"},"ssrModuleMapping":{},"edgeSSRModuleMapping":{},"clientModules":{},"entryCSSFiles":{"C:\\Users\\Kurea\\Desktop\\OJT\\OJTfolio\\OJTfolio\\app\\api\\auth\\route":[]},"rscModuleMapping":{},"edgeRscModuleMapping":{}};

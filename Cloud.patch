@@ -1,0 +1,657 @@
+diff --git a/README.md b/README.md
+index 876048a..0d4366f 100644
+--- a/README.md
++++ b/README.md
+@@ -2,7 +2,7 @@
+ 
+ **Start with [supabase/AUTH.md](supabase/AUTH.md)** to enable student registration, email confirmation and sign-in. Use the two Supabase values in .env.local and add the callback URL to Supabase Auth. No new SQL is needed for sign-in. Until you configure Supabase, you can use Explore demo with fictional data.
+ 
+-This release uses Supabase Auth for student accounts and browser storage for portfolio data. Use a personal device. Earlier unowned local data stays separate. Export any important files from the previous build before switching versions.
++Personal workspaces use Supabase PostgreSQL and private Storage. Follow [the installation guide](supabase/CLOUD.md) and run migration 004 before signing in.
+ 
+ ## 1. Run it locally
+ 
+@@ -36,7 +36,7 @@ If renaming fails, search for `server-reference-manifest.js` under Resource Moni
+ 6. Start a new weekly report. In A enter the monitoring date and reflection. In B use one day per date and one group per type of work. Hours belong to each group. Type one task per line. Use Save draft before closing. To revise a finalized week, keep a copy of any scans, remove those scans, and reopen the week as a draft.
+ 7. Check off requirements only after meeting them at school. Adviser review and submission happen outside this app. The checklist is manual, including the weekly and monthly items. Use the upload counts to cross-check. The app does not infer holidays or enforce a complete schedule.
+ 
+-**Local storage is temporary.** Records belong to this browser profile and origin. They do not follow you from the hosted preview to localhost. Clearing site data, storage eviction, ending a private session or losing access to the preview can remove access to your data. Do not use shared computers for actual records. Avoid simultaneous editing in multiple tabs. Keep your original scans and download copies regularly. The student account alone cannot restore a lost local portfolio. Drafts require an explicit save.
++**Import existing data** in the original browser before your first cloud save. The sample workspace stays separate.
+ 
+ ## 3. Trace the code
+ 
+@@ -66,15 +66,9 @@ The supplied 2024 manual, printed pages 5, 11–12, 15–16 and 34, informs the
+ 
+ The Word templates retain their Letter page size and school header and footer. The portfolio PDF and DOCX use long bond paper (8½ × 13 inches), a 1½-inch left content margin and a 1-inch right margin for generated text. Each supporting page is scaled proportionally under the letterhead and requirement title. Its original remains available in Documents. An uploaded cover, acknowledgement or host profile retains its own full-page design, including any headers, footers and page numbers. Liberation Sans is used in the PDF as an Arial-compatible font. The cover follows the screenshot and uses the template footer. Supply your own approved cover if additional logos are required. Confirm fonts and physical margins before binding. Uploaded images need captions where applicable. Include captions inside uploaded photo PDFs. For reliable imports, flatten annotations and signatures to visible page content before uploading. Digitally signed originals must be retained separately. Check unusual fonts, rotated scans and long reports in the preview. The browser needs enough memory for all attachments, with a 25 MB limit per file.
+ 
+-## 5. Extend verified accounts with portfolio sync
++## 5. Account storage
+ 
+-1. Follow [the Supabase setup guide](supabase/SETUP.md). Run the SQL files in order, copy .env.example to .env.local, then run the connection check. The app still uses local browser storage until the integration steps below are complete.
+-2. The app uses HTTP-only cookies. Add database and Storage calls on the server using the verified signed-in user and the publishable key. Never accept an owner ID supplied by the browser as proof of identity.
+-3. Start with profile persistence only. Map each account to its own portfolio. Replace the personal branch of lib/store.ts with a repository that loads the profile and checklist. Keep sample data local. Test with two accounts. Account B must be unable to read or update A’s rows even if it knows an ID.
+-4. Persist weeks individually. Validate dates, overlaps, hours, ownership, snapshot freezing and transitions on the server. Add a database exclusion constraint or transactional check for overlapping periods. Store the student and host snapshot at finalization. Use optimistic concurrency to prevent stale edits. The starter SQL enforces ownership and uniqueness, not every business rule.
+-5. Upload files to the private bucket using paths like user-id/portfolio-id/random-uuid.pdf. Validate content, size and access on the server. Scan files before processing. Store metadata only in documents. Use month-start dates for C. Save new objects under new keys, commit the row change and only then clean up old objects. Use short-lived signed URLs or authenticated downloads. Verify that a second user cannot list, download, replace or delete another user's files.
+-6. Before a pilot, decide retention, deletion, backup and incident procedures with your school. Add an explicit opt-in import if moving browser data into accounts. For large portfolios, move assembly to an authenticated background job with temporary storage and cleanup. For fully editable reports with identical layouts in the assembled PDF, render finalized DOCX forms with an isolated office converter and approved fonts before merging.
+-7. Only add adviser access if the school wants a digital review workflow. Model explicit assignments, submitted versions, timestamps and feedback. Grant narrowly scoped access to assigned submissions. Do not expose all student portfolios to a shared role.
++See [cloud setup](supabase/CLOUD.md). The Next.js route in app/api/portfolio/route.ts validates the session and uses the student's Supabase permissions. lib/cloud.ts loads personal records and uploads new files. PostgreSQL applies profile, checklist, week and document metadata changes in one transaction. The browser keeps the sample workspace separate. Keep original scans and check your school's retention and privacy requirements before collecting student records.
+ 
+ ## 6. Regression checks
+ 
+diff --git a/app/Forms.tsx b/app/Forms.tsx
+index 44df282..98e9b7c 100644
+--- a/app/Forms.tsx
++++ b/app/Forms.tsx
+@@ -661,9 +661,7 @@ export function Upload({
+           .reverse();
+         await commit({ ...s, docs: [...saved, ...s.docs] }, "Photos saved");
+       } catch {
+-        fail(
+-          "Could not save these photos. Check the images and available browser storage.",
+-        );
++        fail("Could not save these photos. Check your images and connection.");
+       } finally {
+         wait(false);
+       }
+@@ -880,7 +878,7 @@ export function Upload({
+           "This appears above the generated host profile. An uploaded host profile takes precedence. "}
+         {["thanks", "host"].includes(k) &&
+           "This replaces the entire generated page. Include your own letterhead and page number. "}
+-        Files are saved only in this browser.
++        Personal files use private Supabase Storage. Sample files stay local.
+       </p>
+       {err && <p role="alert">{err}</p>}
+       <div className="actions">
+diff --git a/app/Workspace.tsx b/app/Workspace.tsx
+index d2d5e99..15a4d04 100644
+--- a/app/Workspace.tsx
++++ b/app/Workspace.tsx
+@@ -45,6 +45,12 @@ import {
+   done,
+   report,
+ } from "../lib/model";
++import {
++  readPortfolio,
++  writePortfolio,
++  explain,
++  type Session,
++} from "../lib/cloud";
+ import { load, save, download } from "../lib/store";
+ import { ProfileForm, Upload as UploadForm, Editor } from "./Forms";
+ import { BlankEvaluation, Evaluation } from "./Evaluation";
+@@ -92,27 +98,48 @@ export default function Workspace({
+     [group, toggle] = useState(0),
+     [filter, filterBy] = useState("All"),
+     [remove, ask] = useState(false);
++  const cloud = useRef<Session | null>(null);
++  const lock = useRef(false);
++  const [saving, busy] = useState(false);
++  const [legacy, offer] = useState<State>();
++  async function start() {
++    if (!owner) return (await load(undefined, true)).data;
++    const session = await readPortfolio(owner);
++    cloud.current = session;
++    if (!session.revision) {
++      const local = await load(owner, false).catch(() => null);
++      const old = local?.data;
++      if (
++        old &&
++        (old.profile.first ||
++          old.docs.length ||
++          old.weeks.length ||
++          old.checked.length)
++      )
++        offer(old);
++    }
++    return session.data;
++  }
+   const dialog = useRef<HTMLDialogElement>(null);
+   useEffect(() => {
+     let active = true;
+     const timer = setTimeout(
+       () =>
+         warn(
+-          "Opening your workspace is taking longer than expected. Check browser storage access and reload.",
++          "Still loading your portfolio and files. Check your connection if this continues.",
+         ),
+       10000,
+     );
+-    load(owner, !owner)
+-      .then((v) => {
+-        if (!active) return;
+-        setState(v.data);
+-        mode(v.mode);
++    start()
++      .then((data) => {
++        if (active) {
++          setState(data);
++          warn("");
++        }
++      })
++      .catch((error) => {
++        if (active) warn(explain(error));
+       })
+-      .catch(() =>
+-        warn(
+-          "Browser storage is unavailable. Enable local site data and reload.",
+-        ),
+-      )
+       .finally(() => clearTimeout(timer));
+     return () => {
+       active = false;
+@@ -141,6 +168,7 @@ export default function Workspace({
+           <>
+             <p>{fault}</p>
+             <button onClick={() => location.reload()}>Retry</button>
++            {owner && <button onClick={exit}>Sign out</button>}
+           </>
+         ) : (
+           <LoaderCircle className="spin" />
+@@ -159,15 +187,35 @@ export default function Workspace({
+   };
+   async function switchMode() {
+     if (!owner) return exit();
+-    const v = await load(owner, !demo);
+-    mode(v.mode);
+-    setState(v.data);
+-    go(0);
+-    if (!v.data.profile.first) profile();
++    if (lock.current) return;
++    lock.current = true;
++    busy(true);
++    try {
++      const data = demo ? await start() : (await load(owner, true)).data;
++      mode(!demo);
++      setState(data);
++      go(0);
++    } catch (error) {
++      warn(explain(error));
++    } finally {
++      lock.current = false;
++      busy(false);
++    }
+   }
+   async function commit(data: State, msg: string) {
++    if (lock.current) return;
++    lock.current = true;
++    busy(true);
++    warn("");
+     try {
+-      await save(data, owner, demo);
++      if (demo) await save(data, owner, true);
++      else {
++        if (!owner || !cloud.current) throw Error();
++        const cleanup = await writePortfolio(owner, data, cloud.current);
++        if (cleanup)
++          msg = "Saved. An older file may remain in private Storage.";
++        offer(undefined);
++      }
+       setState(data);
+       say(msg);
+       if (panel?.type === "week" && msg === "Reports finalized")
+@@ -181,10 +229,11 @@ export default function Workspace({
+           week: data.weeks.find((w) => w.id === panel.weekId)!,
+         });
+       else close();
+-    } catch {
+-      warn(
+-        "Couldn't save. Check available browser storage or try a smaller file.",
+-      );
++    } catch (error) {
++      warn(explain(error));
++    } finally {
++      lock.current = false;
++      busy(false);
+     }
+   }
+   const edit = (week: Week) => open({ type: "week", week });
+@@ -199,11 +248,7 @@ export default function Workspace({
+         ? s.checked.filter((x) => x !== key)
+         : [...s.checked, key],
+     };
+-    setState(next);
+-    save(next, owner, demo).catch(() => {
+-      setState((current) => (current === next ? s : current));
+-      warn("Could not save this change. Check browser storage.");
+-    });
++    void commit(next, "Checklist saved");
+   };
+   const count = (items: string[][]) => items.filter(([k]) => done(s, k)).length;
+   const total = +s.weeks
+@@ -258,7 +303,7 @@ export default function Workspace({
+   ];
+   return (
+     <>
+-      <header>
++      <header inert={saving}>
+         <div className="shell">
+           <button className="brand" onClick={() => go(0)}>
+             <img src="/mark.svg" alt="" />
+@@ -303,7 +348,7 @@ export default function Workspace({
+           </div>
+         </div>
+       </header>
+-      <main className="shell">
++      <main className="shell" inert={saving}>
+         <div className="intro">
+           <div>
+             <h1>{tab ? nav[tab] : "Portfolio overview"}</h1>
+@@ -326,6 +371,20 @@ export default function Workspace({
+             )}
+           </div>
+         </div>
++        {legacy && !demo && (
++          <div className="demo-banner">
++            <div>
++              Found a portfolio saved in this browser for {account?.email}.
++              Import {legacy.weeks.length} weeks, {legacy.docs.length} files,
++              profile and checklist before making your first cloud save. The
++              original stays on this device.
++            </div>
++            <button onClick={() => commit(legacy, "Portfolio imported")}>
++              Import to Supabase
++            </button>
++            <button onClick={() => offer(undefined)}>Start fresh</button>
++          </div>
++        )}
+         {!panel && fault && <p role="alert">{fault}</p>}
+         {!account && (
+           <div className="demo-banner">
+@@ -624,9 +683,11 @@ export default function Workspace({
+         <footer>
+           <span>
+             <HardDrive />{" "}
+-            {owner
+-              ? "Saved in database"
+-              : "Temporary demo · Changes are not saved"}
++            {!demo
++              ? "Supabase · Personal portfolio"
++              : owner
++                ? "Sample · This browser only"
++                : "Temporary demo · Changes are not saved"}
+           </span>
+           {demo ? (
+             <button className="link" onClick={switchMode}>
+@@ -642,17 +703,22 @@ export default function Workspace({
+       </main>
+       <dialog
+         ref={dialog}
+-        onCancel={close}
++        onCancel={(e) => (saving ? e.preventDefault() : close())}
+         className={panel?.type === "preview" || file ? "wide" : ""}
+         aria-label={heading}
+       >
+         <div className="dialogHead">
+-          <h2>{heading}</h2>
+-          <button className="icon" aria-label="Close" onClick={close}>
++          <h2>{saving ? "Saving…" : heading}</h2>
++          <button
++            className="icon"
++            disabled={saving}
++            aria-label="Close"
++            onClick={close}
++          >
+             <X />
+           </button>
+         </div>
+-        <div className="dialogBody" key={panel?.type}>
++        <div className="dialogBody" inert={saving} key={panel?.type}>
+           {fault && <p role="alert">{fault}</p>}
+           {panel?.type === "evaluation" && <Evaluation profile={p} />}
+           {panel?.type === "profile" && <ProfileForm s={s} commit={commit} />}
+@@ -681,9 +747,9 @@ export default function Workspace({
+                 <>
+                   <strong className="signed-email">{account.email}</strong>
+                   <p>
+-                    {demo ? "You’re viewing an example. " : ""}Your portfolio is
+-                    stored only in this browser. Use a personal device and keep
+-                    copies of your originals.
++                    {demo
++                      ? "Sample changes stay in this browser."
++                      : "Your profile, reports, checklist and files save to your Supabase account. Sign in on another device to open them. Keep copies of your originals."}
+                   </p>
+                 </>
+               ) : (
+@@ -813,6 +879,7 @@ export default function Workspace({
+           )}
+         </div>
+       </dialog>
++      {saving && !panel && <div role="status">Saving…</div>}
+       {notice && !panel && (
+         <div role="status">
+           <Check />
+diff --git a/app/api/portfolio/route.ts b/app/api/portfolio/route.ts
+new file mode 100644
+index 0000000..a986e69
+--- /dev/null
++++ b/app/api/portfolio/route.ts
+@@ -0,0 +1,115 @@
++import {
++  config,
++  serverClient,
++  student,
++  privateHeaders,
++} from "../../../lib/auth-server";
++
++const reply = (data: unknown, status = 200) =>
++  Response.json(data, { status, headers: privateHeaders });
++const fail = (message: string, status = 400) => reply({ message }, status);
++const setup =
++  "Check the Supabase project and run the OJTfolio SQL setup through 004_cloud_save.sql.";
++async function handle(req: Request) {
++  const cfg = config();
++  if (!cfg) return fail("Configure Supabase in .env.local.", 503);
++  if (
++    req.method !== "GET" &&
++    req.headers.get("origin")?.split("://")[1] !== req.headers.get("host")
++  )
++    return fail("Use the app to save.", 403);
++  try {
++    const db = await serverClient(cfg, req);
++    const { data, error } = await db.auth.getUser();
++    const user = student(data.user);
++    if (error || !user || user.id !== req.headers.get("x-ojt-owner"))
++      return fail("Account changed or session expired. Sign in again.", 401);
++    const bucket = db.storage.from("ojt-files");
++    const path = new URL(req.url).searchParams.get("path");
++    const own = (key: string) =>
++      typeof key === "string" &&
++      key.startsWith(user.id + "/") &&
++      !key.includes("..") &&
++      !key.includes("\\");
++    if (path !== null) {
++      if (!own(path)) return fail("Invalid file path.", 403);
++      if (req.method === "GET") {
++        const file = await bucket.download(path);
++        if (file.error || !file.data)
++          return fail(
++            "A portfolio file is unavailable. Check private Storage and retry.",
++            502,
++          );
++        return new Response(file.data, {
++          headers: {
++            ...privateHeaders,
++            "Content-Type": file.data.type,
++            "Content-Disposition": "attachment",
++            "X-Content-Type-Options": "nosniff",
++          },
++        });
++      }
++      const type = req.headers.get("content-type") || "";
++      if (!["image/jpeg", "image/png", "application/pdf"].includes(type))
++        return fail("Unsupported file type.");
++      const limit = 25 * 1024 * 1024;
++      if (Number(req.headers.get("content-length")) > limit)
++        return fail("Maximum file size is 25 MB.", 413);
++      const bytes = await req.arrayBuffer();
++      if (!bytes.byteLength || bytes.byteLength > limit)
++        return fail("Check file size.", 413);
++      const result = await bucket.upload(path, bytes, {
++        contentType: type,
++        upsert: false,
++      });
++      return result.error
++        ? fail(
++            "File upload failed. Check the ojt-files bucket, quota and connection.",
++            502,
++          )
++        : reply({ ok: true });
++    }
++    if (req.method === "GET") {
++      const result = await db.rpc("ojt_load");
++      return result.error ? fail(setup, 503) : reply(result.data);
++    }
++    const { expected, payload, removed } = await req.json();
++    if (
++      !Number.isSafeInteger(expected) ||
++      !Array.isArray(removed) ||
++      !removed.every(own) ||
++      !Array.isArray(payload?.docs) ||
++      !payload.docs.every((d: { path: string }) => own(d.path))
++    )
++      return fail("Invalid save request.");
++    const result = await db.rpc("ojt_save", { expected, payload });
++    if (result.error) {
++      if (result.error.code === "PT409")
++        return fail(
++          "Another session saved changes. Copy any unsaved text, reload and try again.",
++          409,
++        );
++      return fail(
++        result.error.code === "PGRST202"
++          ? setup
++          : "Save failed. Check your entries and retry.",
++        422,
++      );
++    }
++    let cleanup = false;
++    if (removed.length) {
++      try {
++        cleanup = !!(await bucket.remove(removed)).error;
++      } catch {
++        cleanup = true;
++      }
++    }
++    return reply({ revision: result.data, cleanup });
++  } catch {
++    return fail(
++      "Could not reach Supabase. Check your connection and retry.",
++      503,
++    );
++  }
++}
++export { handle as GET, handle as POST };
+diff --git a/lib/auth-server.ts b/lib/auth-server.ts
+index 795cc81..f1d313c 100644
+--- a/lib/auth-server.ts
++++ b/lib/auth-server.ts
+@@ -43,7 +43,7 @@ export async function requiresEmailConfirmation({ url, key }: Config) {
+ }
+ 
+ // Only call in a route handler. Cookies must be writable during token refresh.
+-export async function authClient({ url, key }: Config, request: Request) {
++export async function serverClient({ url, key }: Config, request: Request) {
+   const jar = await cookies();
+   const local = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(
+     request.headers.get("host") ?? "",
+@@ -67,13 +67,19 @@ export async function authClient({ url, key }: Config, request: Request) {
+         fetch(input, {
+           ...init,
+           cache: "no-store",
+-          signal: AbortSignal.timeout(12000),
++          signal: AbortSignal.timeout(
++            request.url.includes("/api/portfolio") ? 90000 : 12000,
++          ),
+         }),
+     },
+-  }).auth;
++  });
+ }
+ export function student(user: User | null) {
+   if (!user?.email || !user.email_confirmed_at || user.is_anonymous)
+     return null;
+   return { id: user.id, email: user.email };
+ }
++
++export async function authClient(cfg: Config, request: Request) {
++  return (await serverClient(cfg, request)).auth;
++}
+diff --git a/lib/cloud.ts b/lib/cloud.ts
+new file mode 100644
+index 0000000..75870fd
+--- /dev/null
++++ b/lib/cloud.ts
+@@ -0,0 +1,89 @@
++import { fresh, type State, type Doc } from "./model";
++type Entry = Omit<Doc, "file"> & { path: string; filename: string };
++type RecordData = Omit<State, "docs"> & { docs: Entry[]; revision: number };
++export class CloudError extends Error {}
++export function explain(error: unknown) {
++  return error instanceof CloudError
++    ? error.message
++    : "Could not sync the portfolio. Check your connection and retry.";
++}
++async function request(owner: string, body?: File | string, path?: string) {
++  const response = await fetch(
++    "/api/portfolio" + (path ? "?path=" + encodeURIComponent(path) : ""),
++    {
++      method: body === undefined ? "GET" : "POST",
++      body,
++      cache: "no-store",
++      signal: AbortSignal.timeout(110000),
++      headers: {
++        "x-ojt-owner": owner,
++        ...(typeof body === "string"
++          ? { "Content-Type": "application/json" }
++          : {}),
++      },
++    },
++  );
++  if (!response.ok) {
++    const data = await response.json().catch(() => null);
++    throw new CloudError(
++      data?.message ||
++        (response.status === 413
++          ? "File exceeds the hosting upload limit."
++          : "Portfolio request failed. Please retry."),
++    );
++  }
++  return response;
++}
++export async function readPortfolio(owner: string) {
++  const record: RecordData | null = await (await request(owner)).json();
++  const data = fresh();
++  const paths = new Map<string, string>();
++  if (record) {
++    data.profile = { ...data.profile, ...record.profile };
++    data.checked = record.checked;
++    data.weeks = record.weeks;
++    for (const { path, filename, ...entry } of record.docs) {
++      const blob = await (await request(owner, undefined, path)).blob();
++      data.docs.push({
++        ...entry,
++        file: new File([blob], filename, { type: blob.type }),
++      });
++      paths.set(entry.id, path);
++    }
++  }
++  return { data, revision: record?.revision ?? 0, paths };
++}
++export type Session = Awaited<ReturnType<typeof readPortfolio>>;
++export async function writePortfolio(
++  owner: string,
++  state: State,
++  session: Session,
++) {
++  const paths = new Map<string, string>(),
++    docs: Entry[] = [];
++  for (const { file, ...entry } of state.docs) {
++    let path = session.paths.get(entry.id);
++    if (!path) {
++      path = owner + "/" + crypto.randomUUID();
++      await request(owner, file, path);
++    }
++    paths.set(entry.id, path);
++    docs.push({ ...entry, path, filename: file.name });
++  }
++  const removed = Array.from(session.paths)
++    .filter(([id]) => !paths.has(id))
++    .map(([, path]) => path);
++  const response = await request(
++    owner,
++    JSON.stringify({
++      expected: session.revision,
++      payload: { ...state, docs },
++      removed,
++    }),
++  );
++  const result = await response.json();
++  session.paths = paths;
++  session.revision = result.revision;
++  session.data = state;
++  return result.cleanup as boolean;
++}
+diff --git a/supabase/AUTH.md b/supabase/AUTH.md
+index 8122770..01b863f 100644
+--- a/supabase/AUTH.md
++++ b/supabase/AUTH.md
+@@ -47,4 +47,4 @@ Open http://localhost:3000. Restart Next.js if you change the environment. If th
+ 
+ Supabase stores the student's account and confirmation status. The Next.js route handlers use the Supabase server client to manage HTTP-only session cookies and call getUser() to validate the signed-in user. The email callback uses PKCE, which ties automatic sign-in to the browser that requested the link. No passwords or session tokens are saved in the portfolio records. Sign-out ends the current browser session. It does not erase local documents.
+ 
+-The portfolio profile, forms, checklist and uploads still live in IndexedDB under the student's account ID. These records do not sync across devices. Student registration verifies control of an email address. It does not establish school enrollment or limit accounts to one domain. The database and Storage migration is separate from this release. See SETUP.md for that schema.
++Personal workspaces use PostgreSQL and private Storage. Follow [cloud setup](CLOUD.md) before signing in.
+diff --git a/supabase/CLOUD.md b/supabase/CLOUD.md
+new file mode 100644
+index 0000000..3101fd4
+--- /dev/null
++++ b/supabase/CLOUD.md
+@@ -0,0 +1,41 @@
++OJTfolio • Supabase portfolio storage
++
++This patch is for the previous OJTfolio release with the soft-binding cover and
++photo captions. Back up your project and export important documents first.
++Keep the original browser data and your existing .env.local file.
++
++1. Stop Next.js. Place Cloud.patch alongside package.json, open a terminal in
++   that directory and run the following commands, stopping if the check fails.
++
++   git apply --check Cloud.patch
++   git apply Cloud.patch
++
++   If your code differs, merge with the full release instead. The SQL files
++   are also included in this ZIP for convenience.
++
++2. In your existing Supabase project, open SQL Editor. If you previously ran
++   001 and 002, run only 004_cloud_save.sql. If you have Auth users but none
++   of the OJT tables, run 001_student_portfolios.sql, 002_permissions_and_indexes.sql,
++   then 004_cloud_save.sql. Run 003_verify.sql to check the base setup.
++   Do not rerun 001 on existing tables. If 004 finds multiple portfolios for
++   one owner, stop and review those records before proceeding.
++
++3. Keep the same NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY.
++   Use the publishable key only. Keep Confirm email enabled. Run npm run dev.
++
++4. Open the same localhost address in the original browser. Sign in with the
++   original verified account. Use Import to Supabase before the first cloud save
++   to copy the existing personal profile, weeks, checklist and files. Samples,
++   unowned browser data and other accounts are never imported. Keep a backup.
++   A previously saved cloud portfolio takes precedence. Import does not merge.
++
++5. Edit profile and title page, then Save profile. Verify the profile JSON in
++   Table Editor → portfolios. Reopen the account in a second browser to verify.
++   Files are stored in the private ojt-files bucket under the user UUID.
++   A new account has no portfolio row until its first save or import.
++
++Reload to see saves from another device. Conflicting writes require a reload.
++Keep original scans. Downloads happen when opening the portfolio and may be
++slow for large collections. File transfers pass through Next.js. Check hosting
++request limits (some are below the app's 25 MB limit). Interrupted saves can
++leave unreferenced private files. Check references before removing any files.
+diff --git a/supabase/SETUP.md b/supabase/SETUP.md
+index 2cdbde3..550d969 100644
+--- a/supabase/SETUP.md
++++ b/supabase/SETUP.md
+@@ -2,7 +2,7 @@
+ 
+ Use this kit with a **new hosted Supabase project**. It also supports an existing project where you installed the original OJTfolio 001 file. No CLI, database password or paid plan is required for this setup. Supabase creates the PostgreSQL database for you.
+ 
+-For student accounts see [AUTH.md](AUTH.md). These SQL files prepare the database and private Storage bucket for future portfolio sync. The app uses Supabase Auth for sign-in and IndexedDB for portfolio data.
++For student accounts see [AUTH.md](AUTH.md). These SQL files prepare the database and private Storage bucket for personal portfolio storage. See [cloud setup](CLOUD.md).
+ 
+ ## 1. Create or select the project
+ 
+@@ -16,6 +16,7 @@ Open **SQL Editor → New query** in that project. Paste each whole file into a
+ | --- | --- | --- |
+ | 001_student_portfolios.sql | Once on a fresh project | Creates three tables, owner policies, unique indexes and the private ojt-files bucket |
+ | 002_permissions_and_indexes.sql | After 001, including earlier OJTfolio installations | Limits client permissions and adds search indexes. Safe to run again |
++| 004_cloud_save.sql | After 002 | Account-based load and save functions |
+ | 003_verify.sql | Last, and whenever you want to recheck | Read-only report with 13 PASS rows for a fresh installation |
+ 
+ If you already ran the original OJTfolio 001 successfully, **skip 001**. Run 002 and 003. If unsure, run 003 first. Do not drop existing tables or delete the bucket to resolve a naming conflict. If a project contains unrelated tables with these names, use a separate project.
+@@ -72,4 +73,4 @@ Use the signed-in user's UUID for the first folder. Store the object key in docu
+ 
+ ## 6. What remains for app integration
+ 
+-Complete the sign-in setup in [AUTH.md](AUTH.md). To sync portfolios, replace the personal workspace branch in lib/store.ts with authenticated database and Storage calls via server routes. Keep the sample workspace local. The database permits each authenticated owner to edit their own records. It does not validate supervisor signatures, implement adviser access, lock finalized records or enforce all task rules. Test with fictional accounts before using personal documents.
++Complete the sign-in setup in [AUTH.md](AUTH.md). See [cloud setup](CLOUD.md) for importing data and checking storage.

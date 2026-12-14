@@ -43,7 +43,7 @@ export async function requiresEmailConfirmation({ url, key }: Config) {
 }
 
 // Only call in a route handler. Cookies must be writable during token refresh.
-export async function authClient({ url, key }: Config, request: Request) {
+export async function serverClient({ url, key }: Config, request: Request) {
   const jar = await cookies();
   const local = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(
     request.headers.get("host") ?? "",
@@ -67,13 +67,19 @@ export async function authClient({ url, key }: Config, request: Request) {
         fetch(input, {
           ...init,
           cache: "no-store",
-          signal: AbortSignal.timeout(12000),
+          signal: AbortSignal.timeout(
+            request.url.includes("/api/portfolio") ? 90000 : 12000,
+          ),
         }),
     },
-  }).auth;
+  });
 }
 export function student(user: User | null) {
   if (!user?.email || !user.email_confirmed_at || user.is_anonymous)
     return null;
   return { id: user.id, email: user.email };
+}
+
+export async function authClient(cfg: Config, request: Request) {
+  return (await serverClient(cfg, request)).auth;
 }

@@ -1,6 +1,7 @@
 import { PDFDocument, PDFPage, PDFFont, rgb, degrees } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import {
+  romanPage,
   State,
   Doc,
   Week,
@@ -82,14 +83,21 @@ export async function portfolio(s: State) {
     }
     return out;
   }
-  function page(name = "", documentPage = false) {
+  // Preview links use physical sheet numbers. Printing starts at the inner title.
+  let outerSheets = 0;
+  let frontMatter = true;
+  const printed = (sheet: number, roman: boolean) =>
+    roman ? romanPage(sheet - outerSheets) : String(sheet - outerSheets);
+  function page(
+    name = "",
+    kind: "firstDivider" | "cover" | "title" | "inside" | "scan" = "inside",
+  ) {
     pg = pdf.addPage([W, H]);
-    const offset = documentPage ? 12 : 0;
-    write("Republic of the Philippines", mid, 45 - offset, 9, normal, true);
+    write("Republic of the Philippines", mid, 33, 9, normal, true);
     write(
       "NATIONAL AVIATION ACADEMY OF THE PHILIPPINES",
       mid,
-      60 - offset,
+      48,
       13,
       bold,
       true,
@@ -97,7 +105,7 @@ export async function portfolio(s: State) {
     write(
       "The National Professional Institution for Aviation",
       mid,
-      73 - offset,
+      61,
       9,
       normal,
       true,
@@ -105,43 +113,54 @@ export async function portfolio(s: State) {
     write(
       "(Formerly Philippine State College of Aeronautics)",
       mid,
-      84 - offset,
+      72,
       8,
       normal,
       true,
     );
-    write(
-      "INSTITUTE OF COMPUTER STUDIES",
-      mid,
-      99 - offset,
-      12,
-      bold,
-      true,
-      blue,
-    );
-    if (documentPage) {
-      for (const top of [94, H - 50]) {
-        pg.drawLine({
-          start: { x: L, y: H - top },
-          end: { x: R, y: H - top },
-          thickness: 0.65,
-          color: ink,
-        });
-      }
-      write(String(pdf.getPageCount()), mid, H - 39, 9, normal, true);
-      y = 107;
-      for (const line of wrap(name.toUpperCase(), bold, 12, width)) {
-        write(line, mid, y, 12, bold, true);
-        y += 15;
-      }
+    write("INSTITUTE OF COMPUTER STUDIES", mid, 88, 12, bold, true, blue);
+    const rule = (top: number) =>
+      pg.drawLine({
+        start: { x: L, y: H - top },
+        end: { x: R, y: H - top },
+        thickness: 0.65,
+        color: ink,
+      });
+    if (kind === "cover") {
+      pg.drawImage(footer, {
+        x: 94,
+        y: 24,
+        width: 480,
+        height: (480 * footer.height) / footer.width,
+      });
+      y = 136;
       return;
     }
-    pg.drawImage(footer, { x: L, y: 13, width, height: 61 });
-    y = 142;
-    if (name) {
-      write(name.toUpperCase(), mid, y, 14, bold, true);
-      y += 34;
+    if (kind === "firstDivider") return;
+    rule(95);
+    if (kind === "title") {
+      y = 150;
+      return;
     }
+    const bottom = frontMatter ? H - 38 : H - 50;
+    rule(bottom);
+    write(
+      printed(pdf.getPageCount(), frontMatter),
+      mid,
+      bottom + (frontMatter ? 23 : 13),
+      9,
+      normal,
+      true,
+    );
+    y = 109;
+    if (name) {
+      const size = kind === "scan" ? 12 : 14;
+      for (const line of wrap(name.toUpperCase(), bold, size, width)) {
+        write(line, mid, y, size, bold, true);
+        y += size + 3;
+      }
+      y += kind === "scan" ? 0 : 16;
+    } else y = 130;
   }
   function para(
     text: string,
@@ -156,17 +175,17 @@ export async function portfolio(s: State) {
       y += size * 1.4;
     }
   }
-  function cover() {
-    page();
+  function cover(kind: "cover" | "title") {
+    page("", kind);
     const groups = [
       [
-        ["Host Training Establishment", false],
+        ["Host Training Establishment:", false],
         [p.company.toUpperCase(), true],
         [p.office ? "(" + p.office + ")" : "", true],
         [p.address, false],
       ],
       [
-        ["OJT Duration", false],
+        ["OJT Duration:", false],
         [
           (fmt(p.start, "long") + " – " + fmt(p.end, "long")).toUpperCase(),
           true,
@@ -177,11 +196,11 @@ export async function portfolio(s: State) {
         [(p.degree || p.course).toUpperCase(), true],
       ],
       [
-        ["Student Trainee", false],
+        ["Student Trainee:", false],
         [full(p).toUpperCase(), true],
       ],
       [
-        ["Submitted To", false],
+        ["Submitted To:", false],
         [p.adviser.toUpperCase(), true],
         ["OJT Adviser", false],
       ],
@@ -189,23 +208,78 @@ export async function portfolio(s: State) {
       [[p.submission.toUpperCase(), true]],
     ] as [string, boolean][][];
     let size = 14;
-    const height = () =>
-      groups
-        .flat()
-        .reduce(
-          (sum, [t, b]) =>
-            sum +
-            (t
-              ? wrap(t, b ? bold : normal, size, width).length * size * 1.35
-              : 0),
-          0,
-        );
-    while (height() > 610 && size > 9) size--;
-    const gap = Math.max(8, (825 - y - height()) / 6);
-    for (const block of groups) {
-      for (const [str, b] of block)
-        if (str) para(str, size, b ? bold : normal, true);
+    const blocks = () =>
+      groups.map((group) =>
+        group.flatMap(([str, strong]) =>
+          str
+            ? wrap(str, strong ? bold : normal, size, width).map((text) => ({
+                text,
+                strong,
+              }))
+            : [],
+        ),
+      );
+    const available = (kind === "cover" ? 793 : 803) - y;
+    while (blocks().flat().length * size * 1.15 > available - 60 && size > 8)
+      size--;
+    const lines = blocks();
+    const leading = Math.min(
+      size * 1.15,
+      (available - 60) / lines.flat().length,
+    );
+    const gap = (available - (lines.flat().length - 1) * leading) / 6;
+    for (const group of lines) {
+      for (const { text, strong } of group) {
+        write(text, mid, y, size, strong ? bold : normal, true);
+        y += leading;
+      }
       y += gap;
+    }
+  }
+  function narrative(text: string, heading: string) {
+    // Indent paragraphs and justify all but the last line, matching the printed sample.
+    for (const paragraph of text
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean)) {
+      let first = true;
+      const words = paragraph.split(/\s+/);
+      while (words.length) {
+        if (y > 869) page(heading);
+        const left = L + (first ? 36 : 0),
+          room = R - left;
+        const line: string[] = [];
+        let used = 0;
+        while (words.length) {
+          const word = words[0],
+            length = normal.widthOfTextAtSize(word, 12);
+          const next =
+            used +
+            length +
+            (line.length ? normal.widthOfTextAtSize(" ", 12) : 0);
+          if (next > room) break;
+          used = next;
+          line.push(words.shift()!);
+        }
+        if (!line.length) {
+          const piece = wrap(words[0], normal, 12, room)[0];
+          line.push(piece);
+          words[0] = words[0].slice(piece.length);
+          if (!words[0]) words.shift();
+          used = normal.widthOfTextAtSize(piece, 12);
+        }
+        const extra = (room - used) / Math.max(1, line.length - 1);
+        if (words.length && line.length > 1 && extra < 10) {
+          let x = left;
+          for (const word of line) {
+            write(word, x, y);
+            x += normal.widthOfTextAtSize(word + " ", 12) + extra;
+          }
+        } else write(line.join(" "), left, y);
+        first = false;
+        y += 27;
+      }
+      y += 8;
     }
   }
   // A prepared front page already contains the student's own page design.
@@ -215,7 +289,7 @@ export async function portfolio(s: State) {
     const caption =
       front || !d.caption ? [] : wrap(d.caption, normal, 11, width);
     if (front) pg = pdf.addPage([W, H]);
-    else page(title(d.key), true);
+    else page(title(d.key), "scan");
     const top = front ? 0 : y + 9;
     const room = front
       ? H
@@ -287,6 +361,65 @@ export async function portfolio(s: State) {
           : await pdf.embedJpg(buf);
       const { x, bottom, w, h } = frame(d, img.width, img.height);
       pg.drawImage(img, { x, y: bottom, width: w, height: h });
+    }
+  }
+  async function photographs(files: Doc[]) {
+    let first = true;
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      // Keep previously uploaded PDF albums intact.
+      if (file.file.type === "application/pdf") {
+        await attach(file);
+        first = false;
+        continue;
+      }
+      const pair = [file];
+      if (files[i + 1]?.file.type.startsWith("image/")) pair.push(files[++i]);
+      page(first ? title("photos") : "", "scan");
+      let top = first ? 124 : 114;
+      first = false;
+      const descriptions = pair.map((d) => wrap(d.caption, normal, 13, width));
+      const available =
+        H -
+        68 -
+        top -
+        descriptions.reduce((sum, c) => sum + c.length * 16 + 5, 0) -
+        (pair.length - 1) * 14;
+      const images = await Promise.all(
+        pair.map(async (d) => {
+          attachments.set(d.id, pdf.getPageCount());
+          const bytes = await d.file.arrayBuffer();
+          return d.file.type === "image/png"
+            ? pdf.embedPng(bytes)
+            : pdf.embedJpg(bytes);
+        }),
+      );
+      const heights = images.map((img) =>
+        Math.min(
+          (width * img.height) / img.width,
+          pair.length === 1 ? 550 : 390,
+        ),
+      );
+      const factor = Math.min(
+        1,
+        available / heights.reduce((a, b) => a + b, 0),
+      );
+      images.forEach((img, j) => {
+        const height = heights[j] * factor,
+          w = (height * img.width) / img.height;
+        pg.drawImage(img, {
+          x: mid - w / 2,
+          y: H - top - height,
+          width: w,
+          height,
+        });
+        top += height + 14;
+        for (const line of descriptions[j]) {
+          write(line, mid, top, 13, normal, true);
+          top += 16;
+        }
+        top += 5;
+      });
     }
   }
   function drawReport(w: Week, k: string) {
@@ -477,28 +610,60 @@ export async function portfolio(s: State) {
       .filter((d) => d.key === k)
       .reverse()
       .sort((a, b) => a.month.localeCompare(b.month));
-  for (const k of ["cover", "thanks", "host"] as const) {
+  pages.push({ label: "Soft-binding cover", page: 1 });
+  const outer = docs("cover")[0];
+  if (outer) await attach(outer);
+  else cover("cover");
+  outerSheets = pdf.getPageCount();
+  mark("Title Page");
+  cover("title");
+  for (const k of ["thanks", "host"] as const) {
     mark(title(k));
-    if (docs(k).length) await attach(docs(k)[0]);
-    else if (k === "cover") cover();
-    else {
-      page(title(k));
-      para(p[k]);
+    const replacement = docs(k)[0];
+    if (replacement) {
+      await attach(replacement);
+      continue;
     }
+    page(title(k));
+    if (k === "host") {
+      const logo = docs("hostLogo")[0];
+      if (logo) {
+        attachments.set(logo.id, pdf.getPageCount());
+        const bytes = await logo.file.arrayBuffer();
+        const image =
+          logo.file.type === "image/png"
+            ? await pdf.embedPng(bytes)
+            : await pdf.embedJpg(bytes);
+        const box = image.scaleToFit(100, 60);
+        pg!.drawImage(image, {
+          x: mid - box.width / 2,
+          y: H - y - box.height + 20,
+          ...box,
+        });
+        y += box.height + 10;
+      }
+      if (p.company) {
+        para(p.company, 12, bold);
+        y += 12;
+      }
+    }
+    narrative(p[k], title(k));
   }
   mark("Table of Contents");
   page("Table of Contents");
   const contents = pg!;
+  const contentsSheet = pdf.getPageCount();
+  frontMatter = false;
   const groups = [...sections, { name: "Supporting documents", items: extra }];
   for (const group of groups) {
-    let include = false;
+    if (group.items === extra && !extra.some(([key]) => docs(key).length))
+      continue;
+    mark(group.name, true);
+    page("", group === sections[0] ? "firstDivider" : "inside");
+    write(group.name.toUpperCase(), mid, H / 2 + 6, 18, bold, true);
     for (const [k, label] of group.items) {
       const weeks = s.weeks.filter((w) => w.snapshot).reverse();
       if (report(k) ? !weeks.length : !docs(k).length) continue;
-      if (!include) {
-        mark(group.name, true);
-        include = true;
-      }
       mark(label);
       if (report(k)) {
         for (const w of weeks) {
@@ -506,22 +671,33 @@ export async function portfolio(s: State) {
           if (file) await attach(file);
           else drawReport(w, k);
         }
-      } else for (const d of docs(k)) await attach(d);
+      } else if (k === "photos") await photographs(docs(k));
+      else for (const d of docs(k)) await attach(d);
     }
   }
   pg = contents;
-  y = 177;
+  y = 157;
+  const step = Math.min(25, 706 / Math.max(1, index.length - 1));
   for (const item of index) {
-    if (item.heading) {
-      y += 9;
-      write(item.label.toUpperCase(), L, y, 12, bold);
-      y += 20;
-      continue;
-    }
     pages.push(item);
-    write(item.label, L, y, 11);
-    write(String(item.page), R - 12, y, 11);
-    y += 19;
+    const preliminary = item.page <= contentsSheet;
+    const label = item.heading ? item.label.toUpperCase() : item.label;
+    const x = L + (preliminary || item.heading ? 0 : 12);
+    const font = item.heading ? bold : normal;
+    const number = printed(item.page, preliminary);
+    const numX = R - font.widthOfTextAtSize(number, 11);
+    write(label, x, y, 11, font);
+    const begin = x + font.widthOfTextAtSize(label, 11) + 4;
+    if (begin < numX - 4)
+      pg.drawLine({
+        start: { x: begin, y: H - y + 1 },
+        end: { x: numX - 4, y: H - y + 1 },
+        dashArray: [1, 2],
+        thickness: 0.75,
+        color: ink,
+      });
+    write(number, numX, y, 11, font);
+    y += step;
   }
   return { pages, attachments, bytes: await pdf.save() };
 }

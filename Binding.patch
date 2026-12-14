@@ -49,8 +49,8 @@ index 44536d7..44df282 100644
        <div className="fields">
 @@ -98,6 +99,10 @@ export function ProfileForm({ s, commit }: { s: State; commit: Act }) {
        </div>
-       {field("thanks", "Acknowledgement", "area", true)}
-       {field("host", "Host training establishment profile", "area", true)}
+       {field("thanks", "Acknowledgement", "area")}
+       {field("host", "Host training establishment profile", "area")}
 +      <p className="hint">
 +        To add a company logo above the host profile, upload a PNG or JPG under
 +        Documents → Host company logo.

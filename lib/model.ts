@@ -41,9 +41,10 @@ export const extra = [
   ["other", "Other supporting documents"],
 ];
 export const front = [
-  ["cover", "Title Page"],
+  ["cover", "Soft-binding cover"],
   ["thanks", "Acknowledgement"],
   ["host", "Host Training Establishment Profile"],
+  ["hostLogo", "Host company logo"],
 ];
 export const types = [...front, ...sections.flatMap((s) => s.items), ...extra];
 export const title = (key: string) =>
@@ -253,4 +254,30 @@ export function appendixFields(
     end,
     review: rating ? covered : short(period.monitor),
   };
+}
+
+// Printed front matter starts with the unnumbered inner title as i.
+export function romanPage(page: number) {
+  if (!Number.isSafeInteger(page) || page < 1)
+    throw RangeError("Expected a positive page number");
+  let result = "";
+  for (const [value, symbol] of [
+    [1000, "m"],
+    [900, "cm"],
+    [500, "d"],
+    [400, "cd"],
+    [100, "c"],
+    [90, "xc"],
+    [50, "l"],
+    [40, "xl"],
+    [10, "x"],
+    [9, "ix"],
+    [5, "v"],
+    [4, "iv"],
+    [1, "i"],
+  ] as const) {
+    result += symbol.repeat(Math.floor(page / value));
+    page %= value;
+  }
+  return result;
 }

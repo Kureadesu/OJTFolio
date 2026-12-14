@@ -50,3 +50,9 @@ test("a prefilled monthly evaluation can leave the dates blank",()=>{
  const c=appendixFields(sample().profile,{start:"",end:"",monitor:""})
  assert.deepEqual([c.start,c.end,c.review,c.middle],["","","",""])
 })
+
+import {romanPage} from "../lib/model.ts"
+test("front matter counts the inner title as i and handles longer narratives",()=>{
+ assert.deepEqual([1,2,3,4,5,9,14,40,49].map(romanPage),["i","ii","iii","iv","v","ix","xiv","xl","xlix"])
+ assert.throws(()=>romanPage(0),RangeError)
+})

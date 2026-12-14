@@ -45,6 +45,12 @@ import {
   done,
   report,
 } from "../lib/model";
+import {
+  readPortfolio,
+  writePortfolio,
+  explain,
+  type Session,
+} from "../lib/cloud";
 import { load, save, download } from "../lib/store";
 import { ProfileForm, Upload as UploadForm, Editor } from "./Forms";
 import { BlankEvaluation, Evaluation } from "./Evaluation";
@@ -92,27 +98,48 @@ export default function Workspace({
     [group, toggle] = useState(0),
     [filter, filterBy] = useState("All"),
     [remove, ask] = useState(false);
+  const cloud = useRef<Session | null>(null);
+  const lock = useRef(false);
+  const [saving, busy] = useState(false);
+  const [legacy, offer] = useState<State>();
+  async function start() {
+    if (!owner) return (await load(undefined, true)).data;
+    const session = await readPortfolio(owner);
+    cloud.current = session;
+    if (!session.revision) {
+      const local = await load(owner, false).catch(() => null);
+      const old = local?.data;
+      if (
+        old &&
+        (old.profile.first ||
+          old.docs.length ||
+          old.weeks.length ||
+          old.checked.length)
+      )
+        offer(old);
+    }
+    return session.data;
+  }
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     let active = true;
     const timer = setTimeout(
       () =>
         warn(
-          "Opening your workspace is taking longer than expected. Check browser storage access and reload.",
+          "Still loading your portfolio and files. Check your connection if this continues.",
         ),
       10000,
     );
-    load(owner, !owner)
-      .then((v) => {
-        if (!active) return;
-        setState(v.data);
-        mode(v.mode);
+    start()
+      .then((data) => {
+        if (active) {
+          setState(data);
+          warn("");
+        }
       })
-      .catch(() =>
-        warn(
-          "Browser storage is unavailable. Enable local site data and reload.",
-        ),
-      )
+      .catch((error) => {
+        if (active) warn(explain(error));
+      })
       .finally(() => clearTimeout(timer));
     return () => {
       active = false;
@@ -141,6 +168,7 @@ export default function Workspace({
           <>
             <p>{fault}</p>
             <button onClick={() => location.reload()}>Retry</button>
+            {owner && <button onClick={exit}>Sign out</button>}
           </>
         ) : (
           <LoaderCircle className="spin" />
@@ -159,15 +187,35 @@ export default function Workspace({
   };
   async function switchMode() {
     if (!owner) return exit();
-    const v = await load(owner, !demo);
-    mode(v.mode);
-    setState(v.data);
-    go(0);
-    if (!v.data.profile.first) profile();
+    if (lock.current) return;
+    lock.current = true;
+    busy(true);
+    try {
+      const data = demo ? await start() : (await load(owner, true)).data;
+      mode(!demo);
+      setState(data);
+      go(0);
+    } catch (error) {
+      warn(explain(error));
+    } finally {
+      lock.current = false;
+      busy(false);
+    }
   }
   async function commit(data: State, msg: string) {
+    if (lock.current) return;
+    lock.current = true;
+    busy(true);
+    warn("");
     try {
-      await save(data, owner, demo);
+      if (demo) await save(data, owner, true);
+      else {
+        if (!owner || !cloud.current) throw Error();
+        const cleanup = await writePortfolio(owner, data, cloud.current);
+        if (cleanup)
+          msg = "Saved. An older file may remain in private Storage.";
+        offer(undefined);
+      }
       setState(data);
       say(msg);
       if (panel?.type === "week" && msg === "Reports finalized")
@@ -181,10 +229,11 @@ export default function Workspace({
           week: data.weeks.find((w) => w.id === panel.weekId)!,
         });
       else close();
-    } catch {
-      warn(
-        "Couldn't save. Check available browser storage or try a smaller file.",
-      );
+    } catch (error) {
+      warn(explain(error));
+    } finally {
+      lock.current = false;
+      busy(false);
     }
   }
   const edit = (week: Week) => open({ type: "week", week });
@@ -199,11 +248,7 @@ export default function Workspace({
         ? s.checked.filter((x) => x !== key)
         : [...s.checked, key],
     };
-    setState(next);
-    save(next, owner, demo).catch(() => {
-      setState((current) => (current === next ? s : current));
-      warn("Could not save this change. Check browser storage.");
-    });
+    void commit(next, "Checklist saved");
   };
   const count = (items: string[][]) => items.filter(([k]) => done(s, k)).length;
   const total = +s.weeks
@@ -258,7 +303,7 @@ export default function Workspace({
   ];
   return (
     <>
-      <header>
+      <header inert={saving}>
         <div className="shell">
           <button className="brand" onClick={() => go(0)}>
             <img src="/mark.svg" alt="" />
@@ -303,7 +348,7 @@ export default function Workspace({
           </div>
         </div>
       </header>
-      <main className="shell">
+      <main className="shell" inert={saving}>
         <div className="intro">
           <div>
             <h1>{tab ? nav[tab] : "Portfolio overview"}</h1>
@@ -326,6 +371,20 @@ export default function Workspace({
             )}
           </div>
         </div>
+        {legacy && !demo && (
+          <div className="demo-banner">
+            <div>
+              Found a portfolio saved in this browser for {account?.email}.
+              Import {legacy.weeks.length} weeks, {legacy.docs.length} files,
+              profile and checklist before making your first cloud save. The
+              original stays on this device.
+            </div>
+            <button onClick={() => commit(legacy, "Portfolio imported")}>
+              Import to Supabase
+            </button>
+            <button onClick={() => offer(undefined)}>Start fresh</button>
+          </div>
+        )}
         {!panel && fault && <p role="alert">{fault}</p>}
         {!account && (
           <div className="demo-banner">
@@ -624,9 +683,11 @@ export default function Workspace({
         <footer>
           <span>
             <HardDrive />{" "}
-            {owner
-              ? "Saved in database"
-              : "Temporary demo · Changes are not saved"}
+            {!demo
+              ? "Supabase · Personal portfolio"
+              : owner
+                ? "Sample · This browser only"
+                : "Temporary demo · Changes are not saved"}
           </span>
           {demo ? (
             <button className="link" onClick={switchMode}>
@@ -642,17 +703,22 @@ export default function Workspace({
       </main>
       <dialog
         ref={dialog}
-        onCancel={close}
+        onCancel={(e) => (saving ? e.preventDefault() : close())}
         className={panel?.type === "preview" || file ? "wide" : ""}
         aria-label={heading}
       >
         <div className="dialogHead">
-          <h2>{heading}</h2>
-          <button className="icon" aria-label="Close" onClick={close}>
+          <h2>{saving ? "Saving…" : heading}</h2>
+          <button
+            className="icon"
+            disabled={saving}
+            aria-label="Close"
+            onClick={close}
+          >
             <X />
           </button>
         </div>
-        <div className="dialogBody" key={panel?.type}>
+        <div className="dialogBody" inert={saving} key={panel?.type}>
           {fault && <p role="alert">{fault}</p>}
           {panel?.type === "evaluation" && <Evaluation profile={p} />}
           {panel?.type === "profile" && <ProfileForm s={s} commit={commit} />}
@@ -681,9 +747,9 @@ export default function Workspace({
                 <>
                   <strong className="signed-email">{account.email}</strong>
                   <p>
-                    {demo ? "You’re viewing an example. " : ""}Your portfolio is
-                    stored only in this browser. Use a personal device and keep
-                    copies of your originals.
+                    {demo
+                      ? "Sample changes stay in this browser."
+                      : "Your profile, reports, checklist and files save to your Supabase account. Sign in on another device to open them. Keep copies of your originals."}
                   </p>
                 </>
               ) : (
@@ -743,7 +809,8 @@ export default function Workspace({
                 Use the checklist and preview before printing. The manual
                 specifies 8½ × 13 inch paper and a yellow soft cover. Check the
                 required school and ICS logos with your adviser. You can upload
-                an approved title page to replace the generated one.
+                an approved cover to replace the outer sheet. The inner title
+                page is generated from your profile.
               </p>
               <p className="hint">
                 Based on the supplied portfolio outline and 2024 manual,
@@ -759,11 +826,10 @@ export default function Workspace({
           {panel?.type === "preview" && (
             <>
               <p className="hint">
-                Includes your front pages, finalized weeks and uploaded
-                documents. Drafts and missing attachments are omitted. Signed
-                scans replace generated reports. Save Word keeps each page as a
-                fixed image. Download editable forms from Weekly reports or
-                Documents.
+                Print the first sheet separately for soft binding. The inner
+                title counts as page i. Signed scans replace generated reports.
+                Save Word keeps each page as a fixed image. Download editable
+                forms from Weekly reports or Documents.
                 {(!p.thanks || !p.host || !p.adviser) &&
                   " Complete any missing front matter in your profile."}
               </p>
@@ -813,6 +879,7 @@ export default function Workspace({
           )}
         </div>
       </dialog>
+      {saving && !panel && <div role="status">Saving…</div>}
       {notice && !panel && (
         <div role="status">
           <Check />
