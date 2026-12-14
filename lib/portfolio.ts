@@ -90,7 +90,7 @@ export async function portfolio(s: State) {
     roman ? romanPage(sheet - outerSheets) : String(sheet - outerSheets);
   function page(
     name = "",
-    kind: "firstDivider" | "cover" | "title" | "inside" | "scan" = "inside",
+    kind: "cover" | "title" | "inside" | "scan" | "appendix" = "inside",
   ) {
     pg = pdf.addPage([W, H]);
     write("Republic of the Philippines", mid, 33, 9, normal, true);
@@ -126,7 +126,7 @@ export async function portfolio(s: State) {
         thickness: 0.65,
         color: ink,
       });
-    if (kind === "cover") {
+    if (kind === "cover" || kind === "appendix") {
       pg.drawImage(footer, {
         x: 94,
         y: 24,
@@ -136,7 +136,6 @@ export async function portfolio(s: State) {
       y = 136;
       return;
     }
-    if (kind === "firstDivider") return;
     rule(95);
     if (kind === "title") {
       y = 150;
@@ -424,7 +423,7 @@ export async function portfolio(s: State) {
   }
   function drawReport(w: Week, k: string) {
     const who = w.snapshot!;
-    page(title(k));
+  page(title(k), "appendix");
     const rating = k === "B";
     const fields = appendixFields(who, w, rating);
     // Match the 468 pt Word header inside the narrower binding margins.
@@ -517,9 +516,36 @@ export async function portfolio(s: State) {
     );
     y += 10;
     if (k === "A") {
-      para("Observations, learning and reflection", 12, bold);
-      y += 8;
-      para(w.reflection);
+      const directions = wrap(
+        "Direction: Please outline your observations, learning and reflection relative to the actual work you were exposed to. This will assess whether or not it corresponds with the agreed upon training plan and learning objectives of your program.",
+        italic, 11, width - 12,
+      );
+      const lines = wrap(w.reflection, normal, 11, width - 12);
+      const headingHeight = directions.length * 14 + 8;
+      if (y + headingHeight + 204 > 715) page(title(k));
+      let offset = 0;
+      do {
+        // Keep space for both signatures below the final box.
+        const capacity = Math.floor((715 - y - headingHeight - 10) / 14);
+        const remaining = lines.length - offset;
+        const count = remaining > capacity ? Math.min(capacity, remaining - 5) : remaining;
+        const height = headingHeight + Math.max(204, count * 14 + 10);
+        pg.drawRectangle({
+          x: L, y: H - y - height, width, height,
+          borderWidth: 0.65, borderColor: ink,
+        });
+        const divider = H - y - headingHeight;
+        pg.drawLine({
+          start: { x: L, y: divider }, end: { x: R, y: divider },
+          thickness: 0.65, color: ink,
+        });
+        directions.forEach((line, i) => write(line, L + 6, y + 14 + i * 14, 11, italic));
+        for (let i = 0; i < count; i++)
+          write(lines[offset + i], L + 6, y + headingHeight + 15 + i * 14, 11);
+        y += height;
+        offset += count;
+        if (offset < lines.length) page(title(k));
+      } while (offset < lines.length);
       y += 36;
     } else {
       const row = (height: number, cells: string[], head = false) => {
@@ -659,7 +685,7 @@ export async function portfolio(s: State) {
     if (group.items === extra && !extra.some(([key]) => docs(key).length))
       continue;
     mark(group.name, true);
-    page("", group === sections[0] ? "firstDivider" : "inside");
+    page("", "inside");
     write(group.name.toUpperCase(), mid, H / 2 + 6, 18, bold, true);
     for (const [k, label] of group.items) {
       const weeks = s.weeks.filter((w) => w.snapshot).reverse();

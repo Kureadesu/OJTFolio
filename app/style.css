@@ -2,12 +2,12 @@
   box-sizing: border-box;
 }
 :root {
-  --bg: #f6f8fc;
-  --ink: #14213c;
-  --blue: #225ee7;
-  --muted: #60708a;
-  --line: #e3e8f1;
-  --soft: #edf4ff;
+  --bg: #FFFCF5;
+  --ink: #352A0A;
+  --blue: #E5A823;
+  --muted: #79683D;
+  --line: #EEE3C5;
+  --soft: #FFF5D6;
 }
 body {
   margin: 0;
@@ -58,14 +58,14 @@ footer span,
 button {
   background: white;
   justify-content: center;
-  border: 1px solid #d7deea;
+  border: 1px solid #eae7d7;
   font-weight: 550;
   border-radius: 9px;
   min-height: 42px;
   padding: 9px 16px;
   cursor: pointer;
   white-space: nowrap;
-  box-shadow: 0 1px 2px #19294b06;
+  box-shadow: 0 1px 2px #4b431906;
   transition:
     background 0.15s,
     color 0.15s;
@@ -79,7 +79,7 @@ button:disabled {
 }
 button:focus-visible,
 summary:focus-visible {
-  outline: 3px solid #85aeff;
+  outline: 3px solid #ffde85;
 }
 svg {
   width: 18px;
@@ -89,12 +89,11 @@ svg {
 }
 .primary {
   background: var(--blue);
-  border-color: var(--blue);
-  color: #fff;
-  box-shadow: 0 2px 4px #1750d523;
+  color: #352A0A;
 }
+
 .primary:hover {
-  background: #144ecf;
+  background: #D49613;
 }
 .primary svg {
   stroke-width: 2;
@@ -129,7 +128,7 @@ nav button:hover {
 }
 .link:hover {
   background: none;
-  color: #1442a7;
+  color: #a78514;
 }
 .link svg {
   width: 16px;
@@ -138,7 +137,7 @@ nav button:hover {
   height: 34px;
   width: 34px;
   flex: none;
-  color: #52637c;
+  color: #7c7652;
   border-radius: 8px;
 }
 .shell {
@@ -167,7 +166,7 @@ header .shell {
   letter-spacing: -1.1px;
   font-weight: 780;
   gap: 0;
-  color: #14203a;
+  color: #3a3414;
 }
 .brand img {
   width: 37px;
@@ -185,7 +184,7 @@ nav button {
   gap: 8px;
   font-size: 14px;
   font-weight: 520;
-  color: #596880;
+  color: #807759;
   position: relative;
 }
 nav button.active {
@@ -229,8 +228,8 @@ small {
   width: 37px;
   height: 37px;
   border-radius: 50%;
-  background: #e2ebff;
-  color: #2451bd;
+  background: #fffbe2;
+  color: #bda124;
   font-size: 14px;
   font-weight: 650;
 }
@@ -264,8 +263,8 @@ h1 {
 }
 .hero {
   border-radius: 18px;
-  background: #e8f2ff url(/flight.svg) right bottom / auto 100% no-repeat;
-  box-shadow: inset 0 0 0 1px #4d84e21a;
+  background: #fffce8 url(/flight.svg) right bottom / auto 100% no-repeat;
+  box-shadow: inset 0 0 0 1px #e2d34d1a;
   height: 224px;
   padding: 0 34px;
   display: flex;
@@ -283,7 +282,7 @@ h1 {
   gap: 8px;
 }
 .progressLabel svg {
-  color: #235ccb;
+  color: #cba423;
   width: 20px;
   height: 20px;
   stroke-width: 2;
@@ -301,20 +300,20 @@ h1 {
 }
 .measure span {
   font-size: 18px;
-  color: #465c7d;
+  color: #7d7346;
   font-weight: 500;
   letter-spacing: -0.3px;
 }
 .measure b {
   margin-left: auto;
-  color: #1953d3;
+  color: #d3b119;
   font-size: 15px;
   font-weight: 690;
 }
 .track {
   height: 9px;
   border-radius: 8px;
-  background: #cbdffa;
+  background: #faf1cb;
   overflow: hidden;
 }
 .track > div {
@@ -324,7 +323,7 @@ h1 {
 }
 .metadata {
   margin-top: 23px;
-  color: #364f72;
+  color: #726736;
   gap: 16px;
   white-space: nowrap;
   font-size: 13px;
@@ -341,7 +340,7 @@ h1 {
   line-height: 1.3;
 }
 .metadata span {
-  border-left: 1px solid #b9cce6;
+  border-left: 1px solid #e6dfb9;
   padding-left: 16px;
 }
 .metadata svg {
@@ -358,7 +357,7 @@ h1 {
   border-radius: 16px;
   background: #fff;
   border: 1px solid var(--line);
-  box-shadow: 0 2px 5px #11224b03;
+  box-shadow: 0 2px 5px #4b3d1103;
   overflow: hidden;
   min-width: 0;
 }
@@ -381,20 +380,20 @@ h2 {
   gap: 6px;
   padding: 0 24px;
   height: 63px;
-  border-top: 1px solid #ebeff5;
+  border-top: 1px solid #f5f4eb;
   font-size: 13px;
   font-weight: 465;
-  color: #455472;
+  color: #726d45;
 }
 .labels {
   height: 39px;
-  background: #f8fafe;
-  color: #6b7891;
+  background: #fefdf8;
+  color: #918a6b;
   font-size: 12px;
   font-weight: 550;
 }
 .row:hover {
-  background: #f8faff;
+  background: #fffdf8;
 }
 .weekRow strong,
 .stage strong,
@@ -420,10 +419,10 @@ i {
   flex: none;
 }
 .pill {
-  color: #1958ce;
+  color: #ce9e19;
   display: inline-flex;
   align-items: center;
-  background: #eaf2ff;
+  background: #fffbea;
   border-radius: 30px;
   gap: 6px;
   width: fit-content;
@@ -455,7 +454,7 @@ i {
 }
 .row > svg {
   width: 16px;
-  color: #8996aa;
+  color: #aaa089;
 }
 .requirements {
   display: flex;
@@ -555,7 +554,7 @@ i {
   text-overflow: ellipsis;
 }
 .fileRow i {
-  color: #5183ef;
+  color: #D49A16;
   background: var(--soft);
   height: 38px;
   width: 38px;
@@ -894,9 +893,8 @@ canvas {
     padding-left: 14px;
   }
   .hero {
-    height: 210px;
-    background-size: auto 100%;
-    background-position: right bottom;
+    background: #FFFBE8 url(/flight.svg)
+      right bottom / auto 100% no-repeat;
   }
   .heroInner {
     width: 43%;

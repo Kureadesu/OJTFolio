@@ -8,7 +8,7 @@ export const checklistRules: Record<string, Rule | null> = {
   B: { unit: "weeks", required: 16 },
   time: { unit: "months", required: 4 },
   C: { unit: "months", required: 4 },
-  photos: { unit: "files", required: 1 },
+  photos: { unit: "files", required: 3 },
   accredit: null,
   interview: null,
   print: null,
