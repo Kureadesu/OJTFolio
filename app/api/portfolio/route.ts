@@ -1,3 +1,4 @@
+import { eligibleChecks } from "../../../lib/checklist";
 import {
   config,
   serverClient,
@@ -9,7 +10,7 @@ const reply = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: privateHeaders });
 const fail = (message: string, status = 400) => reply({ message }, status);
 const setup =
-  "Check the Supabase project and run the OJTfolio SQL setup through 004_cloud_save.sql.";
+  "Check the Supabase project and run the OJTfolio SQL setup through 005_dtr_months.sql.";
 async function handle(req: Request) {
   const cfg = config();
   if (!cfg) return fail("Configure Supabase in .env.local.", 503);
@@ -82,6 +83,7 @@ async function handle(req: Request) {
       !payload.docs.every((d: { path: string }) => own(d.path))
     )
       return fail("Invalid save request.");
+    payload.checked = eligibleChecks(payload);
     const result = await db.rpc("ojt_save", { expected, payload });
     if (result.error) {
       if (result.error.code === "PT409")

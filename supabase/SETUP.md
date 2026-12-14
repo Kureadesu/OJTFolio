@@ -17,6 +17,7 @@ Open **SQL Editor → New query** in that project. Paste each whole file into a 
 | 001_student_portfolios.sql | Once on a fresh project | Creates three tables, owner policies, unique indexes and the private ojt-files bucket |
 | 002_permissions_and_indexes.sql | After 001, including earlier OJTfolio installations | Limits client permissions and adds search indexes. Safe to run again |
 | 004_cloud_save.sql | After 002 | Account-based load and save functions |
+| 005_dtr_months.sql | After 004 | Enables one DTR per month |
 | 003_verify.sql | Last, and whenever you want to recheck | Read-only report with 13 PASS rows for a fresh installation |
 
 If you already ran the original OJTfolio 001 successfully, **skip 001**. Run 002 and 003. If unsure, run 003 first. Do not drop existing tables or delete the bucket to resolve a naming conflict. If a project contains unrelated tables with these names, use a separate project.

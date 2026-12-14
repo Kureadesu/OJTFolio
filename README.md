@@ -2,7 +2,7 @@
 
 **Start with [supabase/AUTH.md](supabase/AUTH.md)** to enable student registration, email confirmation and sign-in. Use the two Supabase values in .env.local and add the callback URL to Supabase Auth. No new SQL is needed for sign-in. Until you configure Supabase, you can use Explore demo with fictional data.
 
-Personal workspaces use Supabase PostgreSQL and private Storage. Follow [the installation guide](supabase/CLOUD.md) and run migration 004 before signing in.
+Personal workspaces use Supabase PostgreSQL and private Storage. Follow [the installation guide](supabase/CLOUD.md) and run migrations 004 and 005 before signing in.
 
 ## 1. Run it locally
 
@@ -34,7 +34,7 @@ If renaming fails, search for `server-reference-manifest.js` under Resource Moni
 4. Open Preview portfolio and choose a section, or open a file under Documents and select View in portfolio. Four pages shows consecutive sheets. Click any sheet to enlarge it. Save PDF or Save Word. The contents page reflects actual page numbers and skips absent attachments. Review all pages before printing. The Word portfolio uses fixed page images rendered locally at 180 dpi. Text inside these images cannot be edited or searched in Word. Use the individual DOCX forms for editing. Prefer signed scans for the final copy.
 5. Sign in to open your own portfolio. If you are signed in and viewing the sample, use the account menu → Open my own portfolio. Complete your student and placement details and save. Use the same menu to edit front matter. The demo is isolated. The Documents page can override the outer cover, acknowledgement and host profile with prepared copies. The separate inner title always comes from the student profile.
 6. Start a new weekly report. In A enter the monitoring date and reflection. In B use one day per date and one group per type of work. Hours belong to each group. Type one task per line. Use Save draft before closing. To revise a finalized week, keep a copy of any scans, remove those scans, and reopen the week as a draft.
-7. Check off requirements only after meeting them at school. Adviser review and submission happen outside this app. The checklist is manual, including the weekly and monthly items. Use the upload counts to cross-check. The app does not infer holidays or enforce a complete schedule.
+7. Check off requirements only after meeting them at school. Adviser review and submission happen outside this app. Edit lib/checklist.ts to set required counts. By default A and B each require 16 distinct finalized weeks with scans. DTR and C each require four distinct months. Other documents require one file and offline reminders stay manual. These are example targets. Assign missing DTR months in Documents → Edit month or replace. Click Save month to keep the original file. The app does not infer holidays or enforce a complete schedule.
 
 **Import existing data** in the original browser before your first cloud save. The sample workspace stays separate.
 

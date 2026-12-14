@@ -1,4 +1,5 @@
 "use client";
+import { done, progress, eligibleChecks } from "../lib/checklist";
 import { useState, useRef, useEffect } from "react";
 import {
   LayoutGrid,
@@ -42,7 +43,6 @@ import {
   range,
   hours,
   status,
-  done,
   report,
 } from "../lib/model";
 import {
@@ -69,7 +69,7 @@ type Panel =
   | { type: "preview"; startAt?: string }
   | { type: "week"; week: Week }
   | { type: "upload"; key?: string; weekId?: string; old?: Doc }
-  | { type: "file"; doc: Doc };
+  | { type: "file"; doc: Doc & { file: File } };
 export default function Workspace({
   account,
   onExit,
@@ -133,7 +133,7 @@ export default function Workspace({
     start()
       .then((data) => {
         if (active) {
-          setState(data);
+          setState({ ...data, checked: eligibleChecks(data) });
           warn("");
         }
       })
@@ -193,7 +193,7 @@ export default function Workspace({
     try {
       const data = demo ? await start() : (await load(owner, true)).data;
       mode(!demo);
-      setState(data);
+      setState({ ...data, checked: eligibleChecks(data) });
       go(0);
     } catch (error) {
       warn(explain(error));
@@ -204,6 +204,7 @@ export default function Workspace({
   }
   async function commit(data: State, msg: string) {
     if (lock.current) return;
+    data = { ...data, checked: eligibleChecks(data) };
     lock.current = true;
     busy(true);
     warn("");
@@ -240,13 +241,23 @@ export default function Workspace({
   const create = () => (p.first ? edit(newWeek(s)) : profile());
   const upload = (key?: string, weekId?: string) =>
     open({ type: "upload", key, weekId });
-  const view = (doc: Doc) => open({ type: "file", doc });
+  async function view(doc: Doc, saveCopy = false) {
+    try {
+      const file =
+        doc.file instanceof File ? doc.file : await doc.file.resolve();
+      if (saveCopy) download(file, file.name);
+      else open({ type: "file", doc: { ...doc, file } });
+    } catch (error) {
+      warn(explain(error));
+    }
+  }
   const check = (key: string) => {
+    if (!progress(s, key).ready) return;
     const next = {
       ...s,
       checked: done(s, key)
         ? s.checked.filter((x) => x !== key)
-        : [...s.checked, key],
+        : [...new Set([...s.checked, key])],
     };
     void commit(next, "Checklist saved");
   };
@@ -589,9 +600,11 @@ export default function Workspace({
                               " · Appendix " +
                               d.key +
                               " · "
-                            : d.key === "C"
-                              ? d.month + " · Appendix C · "
-                              : ""}
+                            : d.key === "time"
+                              ? (d.month || "Month missing") + " · "
+                              : d.key === "C"
+                                ? d.month + " · Appendix C · "
+                                : ""}
                           {title(d.key)}
                         </small>
                       </div>
@@ -599,7 +612,7 @@ export default function Workspace({
                     <button
                       className="icon"
                       aria-label={"Download " + d.file.name}
-                      onClick={() => download(d.file, d.file.name)}
+                      onClick={() => view(d, true)}
                     >
                       <Download />
                     </button>
@@ -625,9 +638,9 @@ export default function Workspace({
           {tab === 3 && (
             <>
               <p className="hint">
-                Check items after meeting the school requirement. For recurring
-                reports, check only when all weeks or months are complete. File
-                counts help you see what’s attached.
+                Upload the required documents to unlock each checkbox. Check it
+                after school review. Removing required evidence clears the
+                check.
               </p>
               {checklist.map(({ items, name }, i) => (
                 <section key={name} className={"card check tone" + i}>
@@ -647,6 +660,7 @@ export default function Workspace({
                         <label>
                           <input
                             type="checkbox"
+                            disabled={!progress(s, k).ready}
                             checked={done(s, k)}
                             onChange={() => check(k)}
                           />
@@ -655,17 +669,7 @@ export default function Workspace({
                               ? "Appendix " + k + " · "
                               : ""}
                             {label}
-                            <small>
-                              {report(k)
-                                ? s.weeks.filter((w) => w.snapshot).length +
-                                  " finalized · "
-                                : ""}
-                              {!["accredit", "interview", "print"].includes(
-                                k,
-                              ) &&
-                                s.docs.filter((d) => d.key === k).length +
-                                  " uploaded"}
-                            </small>
+                            <small>{progress(s, k).label}</small>
                           </span>
                         </label>
                         {!["accredit", "interview", "print"].includes(k) && (
@@ -842,7 +846,7 @@ export default function Workspace({
                 <p>{file.caption || title(file.key)}</p>
                 <div className="inline">
                   <button onClick={() => open({ type: "upload", old: file })}>
-                    Replace
+                    {file.key === "time" ? "Edit month or replace" : "Replace"}
                   </button>
                   <button
                     className="danger"
@@ -889,7 +893,7 @@ export default function Workspace({
     </>
   );
 }
-function Photo({ doc }: { doc: Doc }) {
+function Photo({ doc }: { doc: Doc & { file: File } }) {
   const [url, set] = useState("");
   useEffect(() => {
     const u = URL.createObjectURL(doc.file);

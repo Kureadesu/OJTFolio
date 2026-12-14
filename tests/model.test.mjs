@@ -56,3 +56,32 @@ test("front matter counts the inner title as i and handles longer narratives",()
  assert.deepEqual([1,2,3,4,5,9,14,40,49].map(romanPage),["i","ii","iii","iv","v","ix","xiv","xl","xlix"])
  assert.throws(()=>romanPage(0),RangeError)
 })
+
+import {progress,eligibleChecks,done} from "../lib/checklist.ts"
+test("DTR requires distinct months, without counting legacy files or replacements twice",()=>{
+ const s=fresh()
+ s.docs=["","2026-01","2026-01","2026-02","2026-03","2026-13"].map((month,i)=>({month,key:"time",id:String(i)}))
+ assert.equal(progress(s,"time").count,3)
+ assert.equal(progress(s,"time").ready,false)
+ s.docs.push({month:"2026-04",key:"time",id:"four"})
+ assert.equal(progress(s,"time").ready,true)
+ assert.equal(done(s,"time"),false)
+ s.checked=["time","print"]
+ assert.equal(done(s,"time"),true)
+ s.docs.pop()
+ assert.deepEqual(eligibleChecks(s),["print"])
+})
+test("A needs 16 distinct finalized weeks with scans, B is independent",()=>{
+ const s=fresh()
+ s.weeks=Array.from({length:16},(_,i)=>({id:String(i),snapshot:{}}))
+ assert.equal(progress(s,"A").count,0)
+ s.docs=s.weeks.map(w=>({week:w.id,key:"A",id:w.id}))
+ s.docs.push({...s.docs[0],id:"copy"})
+ assert.equal(progress(s,"A").count,16)
+ assert.equal(progress(s,"A").ready,true)
+ assert.equal(progress(s,"B").ready,false)
+ delete s.weeks[15].snapshot
+ assert.equal(progress(s,"A").ready,false)
+ assert.equal(progress(s,"accept").ready,false)
+ assert.equal(progress(s,"interview").ready,true)
+})

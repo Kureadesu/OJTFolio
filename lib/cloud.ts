@@ -43,10 +43,31 @@ export async function readPortfolio(owner: string) {
     data.checked = record.checked;
     data.weeks = record.weeks;
     for (const { path, filename, ...entry } of record.docs) {
-      const blob = await (await request(owner, undefined, path)).blob();
+      // The checklist only needs metadata. Cache each private download in this session.
+      let pending: Promise<File> | undefined;
+      const resolve = () =>
+        (pending ??= request(owner, undefined, path)
+          .then(async (r) => {
+            const blob = await r.blob();
+            return new File([blob], filename, { type: blob.type });
+          })
+          .catch((error) => {
+            pending = undefined;
+            throw error;
+          }));
+      const type = /\.pdf$/i.test(filename)
+        ? "application/pdf"
+        : /\.png$/i.test(filename)
+          ? "image/png"
+          : "image/jpeg";
       data.docs.push({
         ...entry,
-        file: new File([blob], filename, { type: blob.type }),
+        file: {
+          name: filename,
+          type,
+          resolve,
+          arrayBuffer: async () => (await resolve()).arrayBuffer(),
+        },
       });
       paths.set(entry.id, path);
     }
@@ -65,7 +86,11 @@ export async function writePortfolio(
     let path = session.paths.get(entry.id);
     if (!path) {
       path = owner + "/" + crypto.randomUUID();
-      await request(owner, file, path);
+      await request(
+        owner,
+        file instanceof File ? file : await file.resolve(),
+        path,
+      );
     }
     paths.set(entry.id, path);
     docs.push({ ...entry, path, filename: file.name });

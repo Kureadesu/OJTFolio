@@ -610,7 +610,7 @@ export function Upload({
     [err, fail] = useState(""),
     [busy, wait] = useState(false);
   const batch = k === "photos" && !old;
-  const [pictures, setPictures] = useState<Doc[]>([]);
+  const [pictures, setPictures] = useState<(Doc & { file: File })[]>([]);
   function addPhotos(list: FileList | null) {
     const selected = Array.from(list ?? []);
     if (
@@ -641,7 +641,7 @@ export function Upload({
         d.key === k &&
         (report(k)
           ? d.week === week
-          : k === "C"
+          : k === "C" || k === "time"
             ? d.month === month
             : ["cover", "thanks", "host", "hostLogo"].includes(k)),
     );
@@ -666,6 +666,26 @@ export function Upload({
         wait(false);
       }
       return;
+    }
+    if (k === "time" && old) {
+      if (
+        s.docs.some(
+          (d) => d.key === "time" && d.id !== old.id && d.month === month,
+        )
+      )
+        return fail(
+          "A DTR already exists for this month. Edit that record instead.",
+        );
+      if (!file) {
+        await commit(
+          {
+            ...s,
+            docs: s.docs.map((d) => (d.id === old.id ? { ...d, month } : d)),
+          },
+          "DTR month saved",
+        );
+        return;
+      }
     }
     if (!file) return fail("Choose a file to upload.");
     if (
@@ -692,7 +712,7 @@ export function Upload({
         id: crypto.randomUUID(),
         key: k,
         week: report(k) ? week : "",
-        month: k === "C" ? month : "",
+        month: k === "C" || k === "time" ? month : "",
         caption,
         file,
       };
@@ -754,6 +774,17 @@ export function Upload({
                 </option>
               ))}
           </select>
+        </label>
+      )}
+      {k === "time" && (
+        <label>
+          DTR month
+          <input
+            required
+            type="month"
+            value={month}
+            onChange={(e) => period(e.target.value)}
+          />
         </label>
       )}
       {k === "C" && (
@@ -833,7 +864,12 @@ export function Upload({
         <>
           <label className="drop">
             <CloudUpload size={32} />
-            <strong>{file?.name || "Choose a file"}</strong>
+            <strong>
+              {file?.name ||
+                (old && k === "time"
+                  ? "Keep current scan or choose a replacement"
+                  : "Choose a file")}
+            </strong>
             <span>
               {k === "hostLogo" ? "JPG or PNG" : "PDF, JPG or PNG"} · Up to 25
               MB
@@ -865,13 +901,15 @@ export function Upload({
         </>
       )}
       <p className="hint">
-        {prior
-          ? "This will replace " + prior.file.name + ". "
-          : report(k)
-            ? "Upload the signed scan. It will replace the generated pages in your portfolio. "
-            : k === "C"
-              ? "Upload one supervisor evaluation per month. "
-              : ""}
+        {k === "time" && old && !file
+          ? "Save the month without uploading another copy. "
+          : prior
+            ? "This will replace " + prior.file.name + ". "
+            : report(k)
+              ? "Upload the signed scan. It will replace the generated pages in your portfolio. "
+              : k === "C"
+                ? "Upload one supervisor evaluation per month. "
+                : ""}
         {k === "cover" &&
           "This replaces the outer cover only. Include the footer in your file. The inner title uses your profile. "}
         {k === "hostLogo" &&
@@ -886,11 +924,13 @@ export function Upload({
           <CloudUpload />
           {busy
             ? "Checking file…"
-            : batch
-              ? "Save photos"
-              : prior
-                ? "Replace file"
-                : "Upload document"}
+            : old && k === "time" && !file
+              ? "Save month"
+              : batch
+                ? "Save photos"
+                : prior
+                  ? "Replace file"
+                  : "Upload document"}
         </button>
       </div>
     </form>

@@ -1,22 +1,9 @@
-OJTfolio • Supabase portfolio storage
-
-This patch is for the previous OJTfolio release with the soft-binding cover and
-photo captions. Back up your project and export important documents first.
-Keep the original browser data and your existing .env.local file.
-
-1. Stop Next.js. Place Cloud.patch alongside package.json, open a terminal in
-   that directory and run the following commands, stopping if the check fails.
-
-   git apply --check Cloud.patch
-   git apply Cloud.patch
-
-   If your code differs, merge with the full release instead. The SQL files
-   are also included in this ZIP for convenience.
+OJTfolio • Cloud storage
 
 2. In your existing Supabase project, open SQL Editor. If you previously ran
-   001 and 002, run only 004_cloud_save.sql. If you have Auth users but none
+   001 and 002, run 004_cloud_save.sql if needed, then 005_dtr_months.sql. If you have Auth users but none
    of the OJT tables, run 001_student_portfolios.sql, 002_permissions_and_indexes.sql,
-   then 004_cloud_save.sql. Run 003_verify.sql to check the base setup.
+   then 004_cloud_save.sql and 005_dtr_months.sql. Run 003_verify.sql to check the base setup.
    Do not rerun 001 on existing tables. If 004 finds multiple portfolios for
    one owner, stop and review those records before proceeding.
 
@@ -35,7 +22,7 @@ Keep the original browser data and your existing .env.local file.
    A new account has no portfolio row until its first save or import.
 
 Reload to see saves from another device. Conflicting writes require a reload.
-Keep original scans. Downloads happen when opening the portfolio and may be
+Keep original scans. Downloads happen on file access or portfolio preview and may be
 slow for large collections. File transfers pass through Next.js. Check hosting
 request limits (some are below the app's 25 MB limit). Interrupted saves can
 leave unreferenced private files. Check references before removing any files.

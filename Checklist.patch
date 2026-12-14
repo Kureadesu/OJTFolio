@@ -1,0 +1,642 @@
+diff --git a/README.md b/README.md
+index 0d4366f..4485bf7 100644
+--- a/README.md
++++ b/README.md
+@@ -2,7 +2,7 @@
+ 
+ **Start with [supabase/AUTH.md](supabase/AUTH.md)** to enable student registration, email confirmation and sign-in. Use the two Supabase values in .env.local and add the callback URL to Supabase Auth. No new SQL is needed for sign-in. Until you configure Supabase, you can use Explore demo with fictional data.
+ 
+-Personal workspaces use Supabase PostgreSQL and private Storage. Follow [the installation guide](supabase/CLOUD.md) and run migration 004 before signing in.
++Personal workspaces use Supabase PostgreSQL and private Storage. Follow [the installation guide](supabase/CLOUD.md) and run migrations 004 and 005 before signing in.
+ 
+ ## 1. Run it locally
+ 
+@@ -34,7 +34,7 @@ If renaming fails, search for `server-reference-manifest.js` under Resource Moni
+ 4. Open Preview portfolio and choose a section, or open a file under Documents and select View in portfolio. Four pages shows consecutive sheets. Click any sheet to enlarge it. Save PDF or Save Word. The contents page reflects actual page numbers and skips absent attachments. Review all pages before printing. The Word portfolio uses fixed page images rendered locally at 180 dpi. Text inside these images cannot be edited or searched in Word. Use the individual DOCX forms for editing. Prefer signed scans for the final copy.
+ 5. Sign in to open your own portfolio. If you are signed in and viewing the sample, use the account menu → Open my own portfolio. Complete your student and placement details and save. Use the same menu to edit front matter. The demo is isolated. The Documents page can override the outer cover, acknowledgement and host profile with prepared copies. The separate inner title always comes from the student profile.
+ 6. Start a new weekly report. In A enter the monitoring date and reflection. In B use one day per date and one group per type of work. Hours belong to each group. Type one task per line. Use Save draft before closing. To revise a finalized week, keep a copy of any scans, remove those scans, and reopen the week as a draft.
+-7. Check off requirements only after meeting them at school. Adviser review and submission happen outside this app. The checklist is manual, including the weekly and monthly items. Use the upload counts to cross-check. The app does not infer holidays or enforce a complete schedule.
++7. Check off requirements only after meeting them at school. Adviser review and submission happen outside this app. Edit lib/checklist.ts to set required counts. By default A and B each require 16 distinct finalized weeks with scans. DTR and C each require four distinct months. Other documents require one file and offline reminders stay manual. These are example targets. Assign missing DTR months in Documents → Edit month or replace. Click Save month to keep the original file. The app does not infer holidays or enforce a complete schedule.
+ 
+ **Import existing data** in the original browser before your first cloud save. The sample workspace stays separate.
+ 
+diff --git a/app/Forms.tsx b/app/Forms.tsx
+index 98e9b7c..731b4bb 100644
+--- a/app/Forms.tsx
++++ b/app/Forms.tsx
+@@ -610,7 +610,7 @@ export function Upload({
+     [err, fail] = useState(""),
+     [busy, wait] = useState(false);
+   const batch = k === "photos" && !old;
+-  const [pictures, setPictures] = useState<Doc[]>([]);
++  const [pictures, setPictures] = useState<(Doc & { file: File })[]>([]);
+   function addPhotos(list: FileList | null) {
+     const selected = Array.from(list ?? []);
+     if (
+@@ -641,7 +641,7 @@ export function Upload({
+         d.key === k &&
+         (report(k)
+           ? d.week === week
+-          : k === "C"
++          : k === "C" || k === "time"
+             ? d.month === month
+             : ["cover", "thanks", "host", "hostLogo"].includes(k)),
+     );
+@@ -667,6 +667,26 @@ export function Upload({
+       }
+       return;
+     }
++    if (k === "time" && old) {
++      if (
++        s.docs.some(
++          (d) => d.key === "time" && d.id !== old.id && d.month === month,
++        )
++      )
++        return fail(
++          "A DTR already exists for this month. Edit that record instead.",
++        );
++      if (!file) {
++        await commit(
++          {
++            ...s,
++            docs: s.docs.map((d) => (d.id === old.id ? { ...d, month } : d)),
++          },
++          "DTR month saved",
++        );
++        return;
++      }
++    }
+     if (!file) return fail("Choose a file to upload.");
+     if (
+       !["application/pdf", "image/jpeg", "image/png"].includes(file.type) ||
+@@ -692,7 +712,7 @@ export function Upload({
+         id: crypto.randomUUID(),
+         key: k,
+         week: report(k) ? week : "",
+-        month: k === "C" ? month : "",
++        month: k === "C" || k === "time" ? month : "",
+         caption,
+         file,
+       };
+@@ -756,6 +776,17 @@ export function Upload({
+           </select>
+         </label>
+       )}
++      {k === "time" && (
++        <label>
++          DTR month
++          <input
++            required
++            type="month"
++            value={month}
++            onChange={(e) => period(e.target.value)}
++          />
++        </label>
++      )}
+       {k === "C" && (
+         <>
+           {" "}
+@@ -833,7 +864,12 @@ export function Upload({
+         <>
+           <label className="drop">
+             <CloudUpload size={32} />
+-            <strong>{file?.name || "Choose a file"}</strong>
++            <strong>
++              {file?.name ||
++                (old && k === "time"
++                  ? "Keep current scan or choose a replacement"
++                  : "Choose a file")}
++            </strong>
+             <span>
+               {k === "hostLogo" ? "JPG or PNG" : "PDF, JPG or PNG"} · Up to 25
+               MB
+@@ -865,13 +901,15 @@ export function Upload({
+         </>
+       )}
+       <p className="hint">
+-        {prior
+-          ? "This will replace " + prior.file.name + ". "
+-          : report(k)
+-            ? "Upload the signed scan. It will replace the generated pages in your portfolio. "
+-            : k === "C"
+-              ? "Upload one supervisor evaluation per month. "
+-              : ""}
++        {k === "time" && old && !file
++          ? "Save the month without uploading another copy. "
++          : prior
++            ? "This will replace " + prior.file.name + ". "
++            : report(k)
++              ? "Upload the signed scan. It will replace the generated pages in your portfolio. "
++              : k === "C"
++                ? "Upload one supervisor evaluation per month. "
++                : ""}
+         {k === "cover" &&
+           "This replaces the outer cover only. Include the footer in your file. The inner title uses your profile. "}
+         {k === "hostLogo" &&
+@@ -886,11 +924,13 @@ export function Upload({
+           <CloudUpload />
+           {busy
+             ? "Checking file…"
+-            : batch
+-              ? "Save photos"
+-              : prior
+-                ? "Replace file"
+-                : "Upload document"}
++            : old && k === "time" && !file
++              ? "Save month"
++              : batch
++                ? "Save photos"
++                : prior
++                  ? "Replace file"
++                  : "Upload document"}
+         </button>
+       </div>
+     </form>
+diff --git a/app/Workspace.tsx b/app/Workspace.tsx
+index 15a4d04..2097a44 100644
+--- a/app/Workspace.tsx
++++ b/app/Workspace.tsx
+@@ -1,4 +1,5 @@
+ "use client";
++import { done, progress, eligibleChecks } from "../lib/checklist";
+ import { useState, useRef, useEffect } from "react";
+ import {
+   LayoutGrid,
+@@ -42,7 +43,6 @@ import {
+   range,
+   hours,
+   status,
+-  done,
+   report,
+ } from "../lib/model";
+ import {
+@@ -69,7 +69,7 @@ type Panel =
+   | { type: "preview"; startAt?: string }
+   | { type: "week"; week: Week }
+   | { type: "upload"; key?: string; weekId?: string; old?: Doc }
+-  | { type: "file"; doc: Doc };
++  | { type: "file"; doc: Doc & { file: File } };
+ export default function Workspace({
+   account,
+   onExit,
+@@ -133,7 +133,7 @@ export default function Workspace({
+     start()
+       .then((data) => {
+         if (active) {
+-          setState(data);
++          setState({ ...data, checked: eligibleChecks(data) });
+           warn("");
+         }
+       })
+@@ -193,7 +193,7 @@ export default function Workspace({
+     try {
+       const data = demo ? await start() : (await load(owner, true)).data;
+       mode(!demo);
+-      setState(data);
++      setState({ ...data, checked: eligibleChecks(data) });
+       go(0);
+     } catch (error) {
+       warn(explain(error));
+@@ -204,6 +204,7 @@ export default function Workspace({
+   }
+   async function commit(data: State, msg: string) {
+     if (lock.current) return;
++    data = { ...data, checked: eligibleChecks(data) };
+     lock.current = true;
+     busy(true);
+     warn("");
+@@ -240,13 +241,23 @@ export default function Workspace({
+   const create = () => (p.first ? edit(newWeek(s)) : profile());
+   const upload = (key?: string, weekId?: string) =>
+     open({ type: "upload", key, weekId });
+-  const view = (doc: Doc) => open({ type: "file", doc });
++  async function view(doc: Doc, saveCopy = false) {
++    try {
++      const file =
++        doc.file instanceof File ? doc.file : await doc.file.resolve();
++      if (saveCopy) download(file, file.name);
++      else open({ type: "file", doc: { ...doc, file } });
++    } catch (error) {
++      warn(explain(error));
++    }
++  }
+   const check = (key: string) => {
++    if (!progress(s, key).ready) return;
+     const next = {
+       ...s,
+       checked: done(s, key)
+         ? s.checked.filter((x) => x !== key)
+-        : [...s.checked, key],
++        : [...new Set([...s.checked, key])],
+     };
+     void commit(next, "Checklist saved");
+   };
+@@ -589,9 +600,11 @@ export default function Workspace({
+                               " · Appendix " +
+                               d.key +
+                               " · "
+-                            : d.key === "C"
+-                              ? d.month + " · Appendix C · "
+-                              : ""}
++                            : d.key === "time"
++                              ? (d.month || "Month missing") + " · "
++                              : d.key === "C"
++                                ? d.month + " · Appendix C · "
++                                : ""}
+                           {title(d.key)}
+                         </small>
+                       </div>
+@@ -599,7 +612,7 @@ export default function Workspace({
+                     <button
+                       className="icon"
+                       aria-label={"Download " + d.file.name}
+-                      onClick={() => download(d.file, d.file.name)}
++                      onClick={() => view(d, true)}
+                     >
+                       <Download />
+                     </button>
+@@ -625,9 +638,9 @@ export default function Workspace({
+           {tab === 3 && (
+             <>
+               <p className="hint">
+-                Check items after meeting the school requirement. For recurring
+-                reports, check only when all weeks or months are complete. File
+-                counts help you see what’s attached.
++                Upload the required documents to unlock each checkbox. Check it
++                after school review. Removing required evidence clears the
++                check.
+               </p>
+               {checklist.map(({ items, name }, i) => (
+                 <section key={name} className={"card check tone" + i}>
+@@ -647,6 +660,7 @@ export default function Workspace({
+                         <label>
+                           <input
+                             type="checkbox"
++                            disabled={!progress(s, k).ready}
+                             checked={done(s, k)}
+                             onChange={() => check(k)}
+                           />
+@@ -655,17 +669,7 @@ export default function Workspace({
+                               ? "Appendix " + k + " · "
+                               : ""}
+                             {label}
+-                            <small>
+-                              {report(k)
+-                                ? s.weeks.filter((w) => w.snapshot).length +
+-                                  " finalized · "
+-                                : ""}
+-                              {!["accredit", "interview", "print"].includes(
+-                                k,
+-                              ) &&
+-                                s.docs.filter((d) => d.key === k).length +
+-                                  " uploaded"}
+-                            </small>
++                            <small>{progress(s, k).label}</small>
+                           </span>
+                         </label>
+                         {!["accredit", "interview", "print"].includes(k) && (
+@@ -842,7 +846,7 @@ export default function Workspace({
+                 <p>{file.caption || title(file.key)}</p>
+                 <div className="inline">
+                   <button onClick={() => open({ type: "upload", old: file })}>
+-                    Replace
++                    {file.key === "time" ? "Edit month or replace" : "Replace"}
+                   </button>
+                   <button
+                     className="danger"
+@@ -889,7 +893,7 @@ export default function Workspace({
+     </>
+   );
+ }
+-function Photo({ doc }: { doc: Doc }) {
++function Photo({ doc }: { doc: Doc & { file: File } }) {
+   const [url, set] = useState("");
+   useEffect(() => {
+     const u = URL.createObjectURL(doc.file);
+diff --git a/app/api/portfolio/route.ts b/app/api/portfolio/route.ts
+index a986e69..8c1b292 100644
+--- a/app/api/portfolio/route.ts
++++ b/app/api/portfolio/route.ts
+@@ -1,3 +1,4 @@
++import { eligibleChecks } from "../../../lib/checklist";
+ import {
+   config,
+   serverClient,
+@@ -9,7 +10,7 @@ const reply = (data: unknown, status = 200) =>
+   Response.json(data, { status, headers: privateHeaders });
+ const fail = (message: string, status = 400) => reply({ message }, status);
+ const setup =
+-  "Check the Supabase project and run the OJTfolio SQL setup through 004_cloud_save.sql.";
++  "Check the Supabase project and run the OJTfolio SQL setup through 005_dtr_months.sql.";
+ async function handle(req: Request) {
+   const cfg = config();
+   if (!cfg) return fail("Configure Supabase in .env.local.", 503);
+@@ -82,6 +83,7 @@ async function handle(req: Request) {
+       !payload.docs.every((d: { path: string }) => own(d.path))
+     )
+       return fail("Invalid save request.");
++    payload.checked = eligibleChecks(payload);
+     const result = await db.rpc("ojt_save", { expected, payload });
+     if (result.error) {
+       if (result.error.code === "PT409")
+diff --git a/app/style.css b/app/style.css
+index 6e64a8e..89958fe 100644
+--- a/app/style.css
++++ b/app/style.css
+@@ -1815,3 +1815,8 @@ dialog.wide:has(.four-pages) {
+     padding: 8px;
+   }
+ }
++
++.checkRow input:disabled, .checkRow label:has(input:disabled) {
++  cursor: not-allowed;
++}
++.checkRow input:disabled + span small { color: #586782; }
+diff --git a/lib/checklist.ts b/lib/checklist.ts
+new file mode 100644
+index 0000000..c688f4c
+--- /dev/null
++++ b/lib/checklist.ts
+@@ -0,0 +1,65 @@
++import type { State, Doc } from "./model";
++
++type Rule = { unit: "weeks" | "months" | "files"; required: number };
++// Edit these targets for your program. One file is the default for other
++// document categories. Use null for a requirement confirmed manually.
++export const checklistRules: Record<string, Rule | null> = {
++  A: { unit: "weeks", required: 16 },
++  B: { unit: "weeks", required: 16 },
++  time: { unit: "months", required: 4 },
++  C: { unit: "months", required: 4 },
++  photos: { unit: "files", required: 1 },
++  accredit: null,
++  interview: null,
++  print: null,
++};
++type Evidence = {
++  docs: Pick<Doc, "id" | "key" | "week" | "month">[];
++  weeks: Pick<State["weeks"][number], "id" | "snapshot">[];
++};
++export function progress(s: Evidence, key: string) {
++  const rule = Object.hasOwn(checklistRules, key)
++    ? checklistRules[key]
++    : { unit: "files", required: 1 };
++  if (!rule)
++    return { ready: true, count: 0, required: 0, label: "Manual confirmation" };
++  const docs = s.docs.filter((d) => d.key === key);
++  const { unit, required } = rule;
++  let count = new Set(docs.map((d) => d.id)).size;
++  let note = "";
++  if (unit === "weeks") {
++    const finalized = new Set(
++      s.weeks.filter((w) => w.snapshot).map((w) => w.id),
++    );
++    count = new Set(
++      docs.filter((d) => finalized.has(d.week)).map((d) => d.week),
++    ).size;
++    note = " · " + finalized.size + " finalized";
++  } else if (unit === "months") {
++    const dated = docs.filter((d) => /^\d{4}-(0[1-9]|1[0-2])$/.test(d.month));
++    count = new Set(dated.map((d) => d.month)).size;
++    if (dated.length < docs.length)
++      note = " · Assign missing months in Documents";
++  }
++  const noun =
++    unit === "weeks"
++      ? "weeks scanned"
++      : unit === "months"
++        ? "months uploaded"
++        : required === 1
++          ? "file uploaded"
++          : "files uploaded";
++  return {
++    ready: count >= required,
++    count,
++    required,
++    label: count + " / " + required + " " + noun + note,
++  };
++}
++export function eligibleChecks<T extends Evidence & { checked: string[] }>(
++  s: T,
++) {
++  return s.checked.filter((k) => progress(s, k).ready);
++}
++export const done = (s: State, key: string) =>
++  s.checked.includes(key) && progress(s, key).ready;
+diff --git a/lib/cloud.ts b/lib/cloud.ts
+index 75870fd..e1142cb 100644
+--- a/lib/cloud.ts
++++ b/lib/cloud.ts
+@@ -43,10 +43,31 @@ export async function readPortfolio(owner: string) {
+     data.checked = record.checked;
+     data.weeks = record.weeks;
+     for (const { path, filename, ...entry } of record.docs) {
+-      const blob = await (await request(owner, undefined, path)).blob();
++      // The checklist only needs metadata. Cache each private download in this session.
++      let pending: Promise<File> | undefined;
++      const resolve = () =>
++        (pending ??= request(owner, undefined, path)
++          .then(async (r) => {
++            const blob = await r.blob();
++            return new File([blob], filename, { type: blob.type });
++          })
++          .catch((error) => {
++            pending = undefined;
++            throw error;
++          }));
++      const type = /\.pdf$/i.test(filename)
++        ? "application/pdf"
++        : /\.png$/i.test(filename)
++          ? "image/png"
++          : "image/jpeg";
+       data.docs.push({
+         ...entry,
+-        file: new File([blob], filename, { type: blob.type }),
++        file: {
++          name: filename,
++          type,
++          resolve,
++          arrayBuffer: async () => (await resolve()).arrayBuffer(),
++        },
+       });
+       paths.set(entry.id, path);
+     }
+@@ -65,7 +86,11 @@ export async function writePortfolio(
+     let path = session.paths.get(entry.id);
+     if (!path) {
+       path = owner + "/" + crypto.randomUUID();
+-      await request(owner, file, path);
++      await request(
++        owner,
++        file instanceof File ? file : await file.resolve(),
++        path,
++      );
+     }
+     paths.set(entry.id, path);
+     docs.push({ ...entry, path, filename: file.name });
+diff --git a/lib/model.ts b/lib/model.ts
+index 385c974..e27287d 100644
+--- a/lib/model.ts
++++ b/lib/model.ts
+@@ -87,7 +87,14 @@ export type Doc = {
+   week: string;
+   month: string;
+   caption: string;
+-  file: File;
++  file:
++    | File
++    | {
++        name: string;
++        type: string;
++        resolve: () => Promise<File>;
++        arrayBuffer: () => Promise<ArrayBuffer>;
++      };
+ };
+ export type State = {
+   profile: Profile;
+@@ -160,7 +167,7 @@ export const status = (s: State, w: Week) =>
+       : scan(s, w, "A") || scan(s, w, "B")
+         ? "Partial"
+         : "Finalized";
+-export const done = (s: State, k: string) => s.checked.includes(k);
++
+ export function sample(): State {
+   const s = fresh();
+   const p = (s.profile = {
+diff --git a/supabase/005_dtr_months.sql b/supabase/005_dtr_months.sql
+new file mode 100644
+index 0000000..8dbad5f
+--- /dev/null
++++ b/supabase/005_dtr_months.sql
+@@ -0,0 +1,23 @@
++-- Run after 004. Keep historical DTRs without dates until the student assigns a month.
++begin;
++do $$
++declare old_rule text;
++begin
++ select conname into old_rule from pg_constraint
++ where conrelid='public.documents'::regclass and contype='c'
++ and conname <> 'ojt_month_categories'
++ and pg_get_constraintdef(oid) like '%category%''C''%period IS NOT NULL%';
++ if old_rule is not null then
++   execute format('alter table public.documents drop constraint %I',old_rule);
++ end if;
++end $$;
++alter table public.documents drop constraint if exists ojt_month_categories;
++alter table public.documents add constraint ojt_month_categories check (
++ case when category='C' then period is not null
++      when category='time' then true
++      else period is null end
++);
++create unique index if not exists one_dtr_month on public.documents(portfolio_id,period)
++ where category='time' and period is not null;
++notify pgrst,'reload schema';
++commit;
+diff --git a/supabase/CLOUD.md b/supabase/CLOUD.md
+index 3101fd4..da530fe 100644
+--- a/supabase/CLOUD.md
++++ b/supabase/CLOUD.md
+@@ -1,22 +1,9 @@
+-OJTfolio • Supabase portfolio storage
+-
+-This patch is for the previous OJTfolio release with the soft-binding cover and
+-photo captions. Back up your project and export important documents first.
+-Keep the original browser data and your existing .env.local file.
+-
+-1. Stop Next.js. Place Cloud.patch alongside package.json, open a terminal in
+-   that directory and run the following commands, stopping if the check fails.
+-
+-   git apply --check Cloud.patch
+-   git apply Cloud.patch
+-
+-   If your code differs, merge with the full release instead. The SQL files
+-   are also included in this ZIP for convenience.
++OJTfolio • Cloud storage
+ 
+ 2. In your existing Supabase project, open SQL Editor. If you previously ran
+-   001 and 002, run only 004_cloud_save.sql. If you have Auth users but none
++   001 and 002, run 004_cloud_save.sql if needed, then 005_dtr_months.sql. If you have Auth users but none
+    of the OJT tables, run 001_student_portfolios.sql, 002_permissions_and_indexes.sql,
+-   then 004_cloud_save.sql. Run 003_verify.sql to check the base setup.
++   then 004_cloud_save.sql and 005_dtr_months.sql. Run 003_verify.sql to check the base setup.
+    Do not rerun 001 on existing tables. If 004 finds multiple portfolios for
+    one owner, stop and review those records before proceeding.
+ 
+@@ -35,7 +22,7 @@ Keep the original browser data and your existing .env.local file.
+    A new account has no portfolio row until its first save or import.
+ 
+ Reload to see saves from another device. Conflicting writes require a reload.
+-Keep original scans. Downloads happen when opening the portfolio and may be
++Keep original scans. Downloads happen on file access or portfolio preview and may be
+ slow for large collections. File transfers pass through Next.js. Check hosting
+ request limits (some are below the app's 25 MB limit). Interrupted saves can
+ leave unreferenced private files. Check references before removing any files.
+diff --git a/supabase/SETUP.md b/supabase/SETUP.md
+index 550d969..3b2ecfe 100644
+--- a/supabase/SETUP.md
++++ b/supabase/SETUP.md
+@@ -17,6 +17,7 @@ Open **SQL Editor → New query** in that project. Paste each whole file into a
+ | 001_student_portfolios.sql | Once on a fresh project | Creates three tables, owner policies, unique indexes and the private ojt-files bucket |
+ | 002_permissions_and_indexes.sql | After 001, including earlier OJTfolio installations | Limits client permissions and adds search indexes. Safe to run again |
+ | 004_cloud_save.sql | After 002 | Account-based load and save functions |
++| 005_dtr_months.sql | After 004 | Enables one DTR per month |
+ | 003_verify.sql | Last, and whenever you want to recheck | Read-only report with 13 PASS rows for a fresh installation |
+ 
+ If you already ran the original OJTfolio 001 successfully, **skip 001**. Run 002 and 003. If unsure, run 003 first. Do not drop existing tables or delete the bucket to resolve a naming conflict. If a project contains unrelated tables with these names, use a separate project.
+diff --git a/supabase/storage_usage.sql b/supabase/storage_usage.sql
+new file mode 100644
+index 0000000..b54999e
+--- /dev/null
++++ b/supabase/storage_usage.sql
+@@ -0,0 +1,14 @@
++-- Optional, read-only. Run as an administrator in the Supabase SQL Editor.
++-- Counts all objects in this bucket, including unreferenced uploads.
++with per_student as (
++  select split_part(name,'/',1) as folder, count(*) as files,
++         sum(coalesce((metadata->>'size')::bigint,0)) as bytes
++  from storage.objects where bucket_id='ojt-files' group by 1
++)
++select count(*) as folders_with_files,
++       coalesce(sum(files),0) as total_files,
++       round(coalesce(sum(bytes),0)/1000000,2) as bucket_mb,
++       round(avg(bytes)/1000000,2) as average_mb_per_folder,
++       round(max(bytes)/1000000,2) as largest_folder_mb,
++       floor(800000000/nullif(avg(bytes),0)) as estimated_total_students_at_800mb
++from per_student;
+diff --git a/tests/model.test.mjs b/tests/model.test.mjs
+index 0d1fa8a..ebcd041 100644
+--- a/tests/model.test.mjs
++++ b/tests/model.test.mjs
+@@ -56,3 +56,32 @@ test("front matter counts the inner title as i and handles longer narratives",()
+  assert.deepEqual([1,2,3,4,5,9,14,40,49].map(romanPage),["i","ii","iii","iv","v","ix","xiv","xl","xlix"])
+  assert.throws(()=>romanPage(0),RangeError)
+ })
++
++import {progress,eligibleChecks,done} from "../lib/checklist.ts"
++test("DTR requires distinct months, without counting legacy files or replacements twice",()=>{
++ const s=fresh()
++ s.docs=["","2026-01","2026-01","2026-02","2026-03","2026-13"].map((month,i)=>({month,key:"time",id:String(i)}))
++ assert.equal(progress(s,"time").count,3)
++ assert.equal(progress(s,"time").ready,false)
++ s.docs.push({month:"2026-04",key:"time",id:"four"})
++ assert.equal(progress(s,"time").ready,true)
++ assert.equal(done(s,"time"),false)
++ s.checked=["time","print"]
++ assert.equal(done(s,"time"),true)
++ s.docs.pop()
++ assert.deepEqual(eligibleChecks(s),["print"])
++})
++test("A needs 16 distinct finalized weeks with scans, B is independent",()=>{
++ const s=fresh()
++ s.weeks=Array.from({length:16},(_,i)=>({id:String(i),snapshot:{}}))
++ assert.equal(progress(s,"A").count,0)
++ s.docs=s.weeks.map(w=>({week:w.id,key:"A",id:w.id}))
++ s.docs.push({...s.docs[0],id:"copy"})
++ assert.equal(progress(s,"A").count,16)
++ assert.equal(progress(s,"A").ready,true)
++ assert.equal(progress(s,"B").ready,false)
++ delete s.weeks[15].snapshot
++ assert.equal(progress(s,"A").ready,false)
++ assert.equal(progress(s,"accept").ready,false)
++ assert.equal(progress(s,"interview").ready,true)
++})

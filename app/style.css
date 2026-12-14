@@ -1815,3 +1815,8 @@ dialog.wide:has(.four-pages) {
     padding: 8px;
   }
 }
+
+.checkRow input:disabled, .checkRow label:has(input:disabled) {
+  cursor: not-allowed;
+}
+.checkRow input:disabled + span small { color: #586782; }

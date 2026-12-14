@@ -87,7 +87,14 @@ export type Doc = {
   week: string;
   month: string;
   caption: string;
-  file: File;
+  file:
+    | File
+    | {
+        name: string;
+        type: string;
+        resolve: () => Promise<File>;
+        arrayBuffer: () => Promise<ArrayBuffer>;
+      };
 };
 export type State = {
   profile: Profile;
@@ -160,7 +167,7 @@ export const status = (s: State, w: Week) =>
       : scan(s, w, "A") || scan(s, w, "B")
         ? "Partial"
         : "Finalized";
-export const done = (s: State, k: string) => s.checked.includes(k);
+
 export function sample(): State {
   const s = fresh();
   const p = (s.profile = {
